@@ -1,3 +1,4 @@
+import { tarcGroupId as ROBLOX_GROUP_ID } from "./tarcGroupId.js";
 import { startBsaAutoRank } from "./bsa/bsaAutoRank.mjs";
 import { getBlacklistCommands, handleBlacklistInteraction, blacklistSnapshot } from "./blacklistManager.js";
 import { handleWorldInteraction } from "./game/worldSystem.js";
@@ -50,7 +51,6 @@ const GUILD_IDS = String(process.env.GUILD_IDS || GUILD_ID || "")
   .split(",")
   .map((x) => x.trim())
   .filter(Boolean);
-const ROBLOX_GROUP_ID = String(process.env.ROBLOX_GROUP_ID || "35324584");
 const ROBLOX_UNIVERSE_ID = String(process.env.ROBLOX_UNIVERSE_ID || "8990029422");
 
 // Discord management command permissions
@@ -105,29 +105,29 @@ const REPORTS_APPEALS_LINK = "https://discord.gg/TsvyxSav43";
 const LAWBOOK_LINK = "https://trello.com/b/25mjJPCy/tarc-regulations-punishments";
 const BOT_CMDS_CHANNEL_ID = "1318201600908460089";
 
-const MAIN_GROUP_ID = 35324584;
-const SUB_GROUP_IDS = new Set([35326812]); // Advanced Recon Commandos
+const MAIN_GROUP_ID = 15743057;
+const SUB_GROUP_IDS = new Set([588263252]); // Advanced Recon Commandos
 
 const DIVISION_GROUPS = {
-  35324584: "Republic Army",
+  15743057: "Republic Army",
   35326817: "91st Reconnaissance Corps",
-  311903349: "501st Legion",
-  35328710: "41st Elite Corps",
-  688102798: "212th Attack Battalion",
-  35326812: "Advanced Recon Commandos",
-  35326815: "Coruscant Guard",
-  35326827: "Red Guards",
-  12658410: "Republic Commandos",
-  35326830: "Republic Intelligence",
-  33943342: "Galactic Senate",
-  16060314: "Senate Guard",
-  16282238: "The Jedi Order"
+  328837656: "501st Legion",
+  1079943154: "41st Elite Corps",
+  1076106181: "212th Attack Battalion",
+  588263252: "Advanced Recon Commandos",
+  438957801: "Coruscant Guard",
+  392327468: "Red Guards",
+  389792193: "Republic Commandos",
+  986120669: "Republic Intelligence",
+  256154843: "Galactic Senate",
+  1019422888: "Senate Guard",
+  831469677: "The Jedi Order"
 };
 
 const DIVISION_ORDER = [
-  35324584, 35326817, 311903349, 35328710, 688102798,
-  35326812, 35326815, 35326827, 12658410, 35326830,
-  33943342, 16060314, 16282238
+  15743057, 35326817, 328837656, 1079943154, 1076106181,
+  588263252, 438957801, 392327468, 389792193, 986120669,
+  256154843, 1019422888, 831469677
 ];
 
 const MULTI_MAIN_ALLOWED_RANK_NAMES = new Set([

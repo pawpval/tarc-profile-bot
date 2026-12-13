@@ -163,8 +163,8 @@ export const EXTERNAL_STAR_WARS_GROUPS = [
   },
   {
     "name": "TARC — THE GRAND REPUBLIC CLONE ARMY",
-    "groupId": 35324584,
-    "robloxLink": "https://www.roblox.com/communities/35324584/TARC-The-Grand-Republic-Clone-Army#!/about",
+    "groupId": 15743057,
+    "robloxLink": "https://www.roblox.com/communities/15743057/TARC-The-Grand-Republic-Clone-Army#!/about",
     "aliases": [
       "TARC",
       "TARC — THE GRAND REPUBLIC CLONE ARMY",

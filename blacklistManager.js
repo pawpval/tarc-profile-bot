@@ -1,3 +1,4 @@
+import { tarcGroupId } from "./tarcGroupId.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, MessageFlags, SlashCommandBuilder } from "discord.js";
@@ -20,7 +21,7 @@ function linkedId(data){for(const key of ["robloxId","roblox_id"]){if(/^\d+$/.te
 async function authorised(i){
  const guildId=process.env.BLACKLIST_GUILD_ID||String(process.env.GUILD_ID||process.env.GUILD_IDS||"").split(",")[0].trim();
  if(!guildId||!process.env.ROWIFI_API_TOKEN)throw new Error("RoWifi or the main Discord guild is not configured.");
- const roles=await fetchJSON("https://groups.roblox.com/v1/groups/"+(process.env.ROBLOX_GROUP_ID||"35324584")+"/roles");
+ const roles=await fetchJSON("https://groups.roblox.com/v1/groups/"+tarcGroupId+"/roles");
  const gm=roles.roles?.find(x=>String(x.name).trim().toLowerCase()==="grand marshal");
  if(!gm||!Number.isInteger(gm.rank)||gm.rank<1)throw new Error("Cannot verify Grand Marshal's Roblox rank. Access denied.");
  const res=await fetch("https://api.rowifi.xyz/v2/guilds/"+guildId+"/members/"+i.user.id,{headers:{Authorization:"Bot "+process.env.ROWIFI_API_TOKEN},signal:AbortSignal.timeout(9000)});
@@ -29,7 +30,7 @@ async function authorised(i){
  const id=linkedId(link)||linkedId(link?.data)||linkedId(link?.user);
  if(!id)throw new Error("No verified Roblox account is linked to this Discord account.");
  const memberships=await fetchJSON("https://groups.roblox.com/v2/users/"+id+"/groups/roles");
- const role=memberships.data?.find(x=>String(x.group?.id)===(process.env.ROBLOX_GROUP_ID||"35324584"))?.role;
+ const role=memberships.data?.find(x=>String(x.group?.id)===tarcGroupId)?.role;
  if(!role||Number(role.rank)<gm.rank)throw new Error("Grand Marshal or higher is required in the main TARC Roblox group.");
  return {robloxId:id,rank:Number(role.rank),role:role.name,minimum:gm.rank};
 }

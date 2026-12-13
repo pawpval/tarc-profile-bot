@@ -2,7 +2,7 @@ export const TARC_KNOWLEDGE = {
   identity: {
     fullName: "The Grand Republic Clone Army",
     shortName: "TARC",
-    robloxGroup: "https://www.roblox.com/communities/35324584/TARC-The-Grand-Republic-Clone-Army#!/about",
+    robloxGroup: "https://www.roblox.com/communities/15743057/TARC-The-Grand-Republic-Clone-Army#!/about",
     mainDiscord: "https://discord.gg/reeYBQDwHm",
     reportsAppealsDiscord: "https://discord.gg/TsvyxSav43",
     lawbook: "https://docs.google.com/document/d/1QvbgxiTmUBya9rZEmnm6u7tm-Rq3Rsg8jniICvAmjmw/edit?usp=sharing"
@@ -34,21 +34,21 @@ export const TARC_KNOWLEDGE = {
   },
 
   groups: {
-    main: { id: 35324584, name: "The Grand Republic Clone Army", aliases: ["tarc", "republic army", "main group"] },
+    main: { id: 15743057, name: "The Grand Republic Clone Army", aliases: ["tarc", "republic army", "main group"] },
     archivedStudios: { id: 11505055, name: "Archived Studios", aliases: ["as", "archived studios", "archived framework", "studio"] },
-    attack212th: { id: 688102798, name: "212th Attack Battalion", aliases: ["212th", "212", "212th attack battalion"] },
+    attack212th: { id: 1076106181, name: "212th Attack Battalion", aliases: ["212th", "212", "212th attack battalion"] },
     group327th: { id: 35326823, name: "327th", aliases: ["327th", "327"] },
-    elite41st: { id: 35328710, name: "41st Elite Corps", aliases: ["41st", "41st elite corps"] },
-    legion501st: { id: 311903349, name: "501st Legion", aliases: ["501st", "501", "501st legion"] },
+    elite41st: { id: 1079943154, name: "41st Elite Corps", aliases: ["41st", "41st elite corps"] },
+    legion501st: { id: 328837656, name: "501st Legion", aliases: ["501st", "501", "501st legion"] },
     recon91st: { id: 35326817, name: "91st Reconnaissance Corps", aliases: ["91st", "91", "91st reconnaissance corps"] },
-    arc: { id: 35326812, name: "Advanced Recon Commandos", aliases: ["arc", "advanced recon commandos", "advanced recon commando"] },
-    cg: { id: 35326815, name: "Coruscant Guard", aliases: ["cg", "coruscant guard"] },
-    rg: { id: 35326827, name: "Red Guard", aliases: ["rg", "red guard", "red guards"] },
-    rc: { id: 12658410, name: "Republic Commandos", aliases: ["rc", "republic commandos", "republic commando"] },
-    ri: { id: 35326830, name: "Republic Intelligence", aliases: ["ri", "republic intelligence"] },
-    sg: { id: 16060314, name: "Senate Guard", aliases: ["sg", "senate guard"] },
+    arc: { id: 588263252, name: "Advanced Recon Commandos", aliases: ["arc", "advanced recon commandos", "advanced recon commando"] },
+    cg: { id: 438957801, name: "Coruscant Guard", aliases: ["cg", "coruscant guard"] },
+    rg: { id: 392327468, name: "Red Guard", aliases: ["rg", "red guard", "red guards"] },
+    rc: { id: 389792193, name: "Republic Commandos", aliases: ["rc", "republic commandos", "republic commando"] },
+    ri: { id: 986120669, name: "Republic Intelligence", aliases: ["ri", "republic intelligence"] },
+    sg: { id: 1019422888, name: "Senate Guard", aliases: ["sg", "senate guard"] },
     cis: {
-      id: 811639697,
+      id: 758496158,
       name: "TARC Confederacy of Independent Systems",
       aliases: ["cis", "confederacy", "confederacy of independent systems", "separatists", "separatist", "tarc cis"]
     }
@@ -118,8 +118,8 @@ export const TARC_KNOWLEDGE = {
   cis: {
     identity: {
       name: "TARC Confederacy of Independent Systems",
-      robloxGroupId: 811639697,
-      robloxGroup: "https://www.roblox.com/communities/811639697/TARC-Confederacy-of-Independent-Systems#!/about",
+      robloxGroupId: 758496158,
+      robloxGroup: "https://www.roblox.com/communities/758496158/TARC-Confederacy-of-Independent-Systems#!/about",
       relationship: "An official TARC faction on the Separatist/CIS side. Republic and CIS rank structures are separate."
     },
     rankStructure: {
@@ -141,7 +141,7 @@ export const TARC_KNOWLEDGE = {
       deathWatch: "Death Watch is a CIS-side unit/faction. Do not provide private Death Watch group links unless the owner explicitly adds them to public knowledge."
     },
     guidance: [
-      "If someone asks their CIS rank, who leads CIS, or who currently holds a CIS role, prefer a live lookup against Roblox group 811639697.",
+      "If someone asks their CIS rank, who leads CIS, or who currently holds a CIS role, prefer a live lookup against Roblox group 758496158.",
       "If someone asks how to join BX Commandos or Death Watch, explain that they are CIS-side opportunities and direct them toward current public CIS recruitment/official announcements if available; do not invent a private group link.",
       "If a question says CIS, Separatists, BX, General Grievous, Count Dooku, or a CIS rank, interpret it as TARC CIS context unless the user clearly means general Star Wars lore.",
       "Never mix CIS O/X ranks into the Republic XP rank progression or Republic Chain of Command."
