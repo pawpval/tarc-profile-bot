@@ -6,7 +6,8 @@ export function parseMembershipQuestion(question) {
   if (/\b(?:xp\s+rank|rank\s+(?:tree|progression|requirements?)|what\s+rank\s+comes|how\s+(?:to|do)\s+(?:join|rank|promote|demote)|how\s+much\s+xp|who\s+(?:leads|commands|holds)|how\s+many\s+(?:groups|divisions))\b/i.test(q)) return null;
   const query = /\b(?:what|which|list|tell\s+me|show\s+me|check|find)\b/i.test(q) &&
     /\b(?:groups?|divisions?|factions?|memberships?|ranks?)\b/i.test(q);
-  if (!query || /\b(?:can|could|should|may)\s+(?:i|we|they|he|she)\s+join\b/i.test(q)) return null;
+  if (!query || /\b(?:can|could|should|may)\s+(?:i|we|they|he|she)\s+join\b/i.test(q) ||
+      /\b(?:rank\s+up|rank\s+above|rank\s+below|groups?\s+(?:are|is)\s+(?:allied|associated|available)|groups?\s+(?:does|do)\s+\w+\s+own)\b/i.test(q)) return null;
   const mention = raw.match(/<@!?(\d{17,20})>/);
   if (mention) return {kind:"discord", value:mention[1]};
   const profile = raw.match(/https?:\/\/(?:www\.)?roblox\.com\/users\/(\d+)(?:\/profile)?\b/i);
@@ -17,11 +18,12 @@ export function parseMembershipQuestion(question) {
   if (explicit) return {kind:"username", value:explicit[1]};
   const patterns = [
     /\b(?:groups?|divisions?|factions?|memberships?|ranks?)\s+(?:is|does|has|are|do)\s+@?([A-Za-z0-9_]{3,20})\b/i,
+    /\b(?:groups?|divisions?|factions?|memberships?|ranks?)\s+@?([A-Za-z0-9_]{3,20})\s+(?:is\s+in|belongs\s+to|holds|has)\b/i,
     /\b(?:groups?|divisions?|factions?|memberships?|ranks?)\s+(?:of|for)\s+@?([A-Za-z0-9_]{3,20})\b/i,
     /\b(?:what|which)\s+@?([A-Za-z0-9_]{3,20})(?:'s|’s)\s+(?:groups?|divisions?|factions?|ranks?)\b/i,
     /\bwhat(?:'s|’s|\s+is)\s+@?([A-Za-z0-9_]{3,20})(?:'s|’s)\s+(?:groups?|divisions?|factions?|ranks?)\b/i
   ];
-  const blocked = new Set(["this","that","the","they","them","their","person","player","someone","anyone","your","you","user","does","are","all","have","can","should","needed","required","available","there","tarc","republic","cis","main","current"]);
+  const blocked = new Set(["this","that","the","they","them","their","person","player","someone","anyone","your","you","user","does","are","all","have","can","should","needed","required","available","there","tarc","republic","cis","main","current","allied","associated","supreme","vice","grand","marshal","commander","chancellor","officer","captain","sergeant","trooper","cadet","specialist","corporal","lieutenant","jedi","senate","infantry","sector","leadership","high","what","which"]);
   for (const pattern of patterns) {
     const match = raw.match(pattern);
     if (match && !blocked.has(match[1].toLowerCase())) return {kind:"username", value:match[1]};

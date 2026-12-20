@@ -1726,7 +1726,7 @@ async function removeRetiredGuildCommands(rest, guildId) {
     const registered = await rest.get(Routes.applicationGuildCommands(CLIENT_ID, guildId));
     if (!Array.isArray(registered)) return;
     for (const command of registered) {
-      if (/^(?:bsa|psa)(?:-|$)/i.test(command.name) || command.name === "server-scan" || command.name === "server-audit") {
+      if (/^(?:bsa|psa)/i.test(command.name) || command.name === "server-scan" || command.name === "server-audit") {
         await rest.delete(Routes.applicationGuildCommand(CLIENT_ID, guildId, command.id));
         console.log("[DISCORD] Retired guild command removed:", command.name);
       }
@@ -1821,7 +1821,7 @@ client.on(Events.GuildMemberUpdate, async (before,after) => {
 });
 
 client.on(Events.InteractionCreate, async interaction => {
-  if (interaction.isChatInputCommand?.() && /^(?:(?:bsa|psa)(?:-|$)|server-scan$|server-audit$)/i.test(interaction.commandName)) {
+  if (interaction.isChatInputCommand?.() && /^(?:bsa|psa|server-scan$|server-audit$)/i.test(interaction.commandName)) {
     await interaction.reply({ content: "This slash command is no longer available.", ephemeral: true }).catch(() => {});
     return;
   }

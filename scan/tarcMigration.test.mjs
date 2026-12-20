@@ -1,5 +1,8 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {spawnSync} from "node:child_process";
+import {fileURLToPath} from "node:url";
 import {TARC_GROUPS,TARC_GROUP_LIST,currentTarcMemberships,republicMainDivisions,republicSubDivisions,fetchPublicGroupRoles} from "../tarcGroups.js";
 import {parseMembershipQuestion,resolveMembershipTarget} from "../membershipLookup.js";
 import {tarcGroupId} from "../tarcGroupId.js";
@@ -38,6 +41,9 @@ test("plain language membership requests distinguish self, named players and non
   assert.deepEqual(parseMembershipQuestion("What groups is <@123456789012345678> in?"),{kind:"discord",value:"123456789012345678"});
   assert.equal(parseMembershipQuestion("What rank comes after trooper?"),null);
   assert.equal(parseMembershipQuestion("What divisions can I join?"),null);
+  assert.equal(parseMembershipQuestion("What groups are allied with TARC?"),null);
+  assert.equal(parseMembershipQuestion("What rank is Supreme Chancellor?"),null);
+  assert.deepEqual(parseMembershipQuestion("Tell me what groups Fazeey12 is in"),{kind:"username",value:"Fazeey12"});
 });
 test("self membership requires a verified RoWifi link; never guesses a nickname",async()=>{
   const interaction={user:{id:"123456789012345678",username:"NotRoblox"},guildId:"234567890123456789"};
@@ -45,4 +51,14 @@ test("self membership requires a verified RoWifi link; never guesses a nickname"
   const result=await resolveMembershipTarget({kind:"self"},interaction,deps);
   assert.equal(result.username,"VerifiedPlayer");
   assert.equal(await resolveMembershipTarget({kind:"self"},interaction,{...deps,rowifiToken:""}),null);
+});
+
+test("modified runtime modules are syntactically valid and owner scan is absent from registration",async()=>{
+  for (const path of ["../server.js","../tarcAssistant.js","../tarcGroups.js","../membershipLookup.js","../tarcKnowledge.js","./serverScanCommand.js"]) {
+    const r=spawnSync(process.execPath,["--check",fileURLToPath(new URL(path,import.meta.url))],{encoding:"utf8"});
+    assert.equal(r.status,0,path+": "+r.stderr);
+  }
+  const server=await readFile(new URL("../server.js",import.meta.url),"utf8");
+  assert.doesNotMatch(server,/getServerScanCommand\(\)/);
+  assert.match(server,/handlePrivateServerScanMessage\(message\)/);
 });
