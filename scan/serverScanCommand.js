@@ -128,3 +128,41 @@ export async function handleServerScanInteraction(interaction, config = serverSc
   }
   return true;
 }
+
+
+// Not registered as a slash command: Discord admins can see commands with
+// default_member_permissions=0. Keep this private owner-only DM entry point.
+export async function handlePrivateServerScanMessage(message, config = serverScanConfiguration()) {
+  const command = String(message?.content || "").trim().match(/^!(?:server-scan|server-audit)(?:\s+(\d{17,20}))?\s*$/i);
+  if (!command || message.guildId || message.guild || message.author?.bot) return false;
+  try {
+    let ownerId = config.ownerId;
+    if (!ownerId && config.mainGuildId) {
+      ownerId = String((await message.client.guilds.fetch(config.mainGuildId))?.ownerId || "");
+    }
+    if (!/^\d{17,20}$/.test(String(ownerId || "")) || String(message.author?.id) !== ownerId) return true;
+    const guildId = command[1] || config.mainGuildId;
+    if (!/^\d{17,20}$/.test(String(guildId || ""))) {
+      await message.channel.send({content:"Provide the Discord server ID after !server-scan.", allowedMentions:{parse:[]}});
+      return true;
+    }
+    const guild = await message.client.guilds.fetch(guildId);
+    const member = await guild.members.fetch(ownerId).catch(() => null);
+    const sendPrivate = async payload => {
+      const clean = typeof payload === "string" ? {content:payload} : {...payload};
+      delete clean.flags;
+      delete clean.ephemeral;
+      return message.channel.send({...clean, allowedMentions:{parse:[]}});
+    };
+    await handleServerScanInteraction({
+      isChatInputCommand: () => true, commandName: "server-scan",
+      guildId, guild, user: message.author, client: message.client,
+      memberPermissions: member?.permissions, deferred: true, replied: false,
+      deferReply: async () => {}, reply: sendPrivate, editReply: sendPrivate, followUp: sendPrivate
+    }, {...config, ownerId});
+  } catch (error) {
+    console.warn("[SERVER SCAN] Private scan failed:", errorSummary(error));
+    // Never send error details or exports to a public channel.
+  }
+  return true;
+}

@@ -1,4 +1,5 @@
 import { tarcGroupId as ROBLOX_GROUP_ID } from "./tarcGroupId.js";
+import { TARC_GROUPS, fetchPublicGroupRoles, currentTarcMemberships, republicMainDivisions, republicSubDivisions, membershipRankLabel } from "./tarcGroups.js";
 import { startBsaAutoRank } from "./bsa/bsaAutoRank.mjs";
 import { getBlacklistCommands, handleBlacklistInteraction, blacklistSnapshot } from "./blacklistManager.js";
 import { handleWorldInteraction } from "./game/worldSystem.js";
@@ -8,13 +9,8 @@ import { getEmbedCommands, handleEmbedInteraction } from "./embedEditor.js";
 import { askTarcAssistant, teachTarcAssistant } from "./tarcAssistant.js";
 import { handleGameInteraction } from "./game/gameSystem.js";
 import { getGlobalGalacticCommands, getGuildGalacticCommands, handleGalacticInteraction, startGalacticScheduler } from "./game/galacticCommands.js";
-import { getServerScanCommand, handleServerScanInteraction } from "./scan/serverScanCommand.js";
+import { handlePrivateServerScanMessage } from "./scan/serverScanCommand.js";
 import { getScanRolesCommand, handleScanRolesInteraction } from "./scan/scanRolesCommand.js";
-import { getBsaCommands, handleBsaInteraction } from "./bsa/bsaCommands.js";
-import { getBsaFormatCommand, getBsaGuildFormatRegistration, handleBsaFormatInteraction } from "./bsa/channelFormatCommand.js";
-import { getRegimentalCommands, handleRegimentalInteraction, registerRegimentalGuildCommands } from "./bsa/regimentalCommands.js";
-import { getRtrReworkCommand, handleRtrRoleOnlyInteraction, registerRtrRoleOnlyGuildCommand } from "./bsa/rtrRoleOnlyCommand.js";
-import { getUksfReworkCommand, handleUksfReworkInteraction, registerUksfReworkGuildCommand } from "./bsa/uksfOverhaulCommand.js";
 import { syncUksfBranchTag } from "./bsa/uksfOverhaulCore.js";
 import { UKSF_GUILD_ID } from "./bsa/uksfVerifiedLayout.js";
 import { randomUUID } from "node:crypto";
@@ -24,6 +20,7 @@ import express from "express";
 import {
   Client,
   GatewayIntentBits,
+  Partials,
   EmbedBuilder,
   REST,
   Routes,
@@ -105,30 +102,7 @@ const REPORTS_APPEALS_LINK = "https://discord.gg/TsvyxSav43";
 const LAWBOOK_LINK = "https://trello.com/b/25mjJPCy/tarc-regulations-punishments";
 const BOT_CMDS_CHANNEL_ID = "1318201600908460089";
 
-const MAIN_GROUP_ID = 15743057;
-const SUB_GROUP_IDS = new Set([588263252]); // Advanced Recon Commandos
-
-const DIVISION_GROUPS = {
-  15743057: "Republic Army",
-  35326817: "91st Reconnaissance Corps",
-  328837656: "501st Legion",
-  1079943154: "41st Elite Corps",
-  1076106181: "212th Attack Battalion",
-  588263252: "Advanced Recon Commandos",
-  438957801: "Coruscant Guard",
-  392327468: "Red Guards",
-  389792193: "Republic Commandos",
-  986120669: "Republic Intelligence",
-  256154843: "Galactic Senate",
-  1019422888: "Senate Guard",
-  831469677: "The Jedi Order"
-};
-
-const DIVISION_ORDER = [
-  15743057, 35326817, 328837656, 1079943154, 1076106181,
-  588263252, 438957801, 392327468, 389792193, 986120669,
-  256154843, 1019422888, 831469677
-];
+const MAIN_GROUP_ID = TARC_GROUPS.main.id;
 
 const MULTI_MAIN_ALLOWED_RANK_NAMES = new Set([
   "Marshal Commander",
@@ -407,8 +381,7 @@ async function getRobloxGameStats() {
 }
 
 async function getRobloxUserGroupRoles(userId) {
-  const data = await fetchJson(`https://groups.roblox.com/v2/users/${userId}/groups/roles`);
-  return data?.data || [];
+  return fetchPublicGroupRoles(userId, fetchJson);
 }
 
 async function getRobloxSocialStats(userId) {
@@ -572,29 +545,15 @@ function getMainGroupRankNumber(groupRoles) {
 }
 
 function getDivisionsFromGroupRoles(groupRoles) {
-  const byId = new Map();
-
-  for (const item of groupRoles) {
-    const groupId = Number(item?.group?.id);
-    if (!DIVISION_GROUPS[groupId]) continue;
-
-    byId.set(groupId, {
-      id: groupId,
-      name: DIVISION_GROUPS[groupId],
-      role: String(item?.role?.name || "Member"),
-      rank: Number(item?.role?.rank || 0)
-    });
-  }
-
-  return DIVISION_ORDER.filter((id) => byId.has(id)).map((id) => byId.get(id));
+  return currentTarcMemberships(groupRoles);
 }
 
 function getMainDivisionsOnly(divisions) {
-  return divisions.filter((d) => d.id !== MAIN_GROUP_ID && !SUB_GROUP_IDS.has(d.id));
+  return republicMainDivisions(divisions);
 }
 
 function getSubDivisionsOnly(divisions) {
-  return divisions.filter((d) => SUB_GROUP_IDS.has(d.id));
+  return republicSubDivisions(divisions);
 }
 
 function isMultiMainAllowed(mainRankName, mainRankNumber) {
@@ -1080,18 +1039,21 @@ function findBlacklistRecords(cards, userId, username) {
 }
 
 function bgcRanks(groupRoles, groupsAvailable) {
-  if (!groupsAvailable) return "Unavailable";
-  const divisions = getDivisionsFromGroupRoles(groupRoles);
-  const main = getMainGroupRoleFromGroupRoles(groupRoles);
-  const rankLines = [
-    `Main: ${cleanBGCText(main, 60)}`,
-    ...divisions.filter(d => d.id !== MAIN_GROUP_ID)
-      .map(d => `${cleanBGCText(d.name, 45)}: ${cleanBGCText(d.role, 60)}`)
-  ];
-  // Discord's -# markdown keeps rank details small without bullet decoration.
-  const visible = rankLines.slice(0, 3);
-  if (rankLines.length > visible.length) visible.push(`${rankLines.length - visible.length} more divisions`);
-  return visible.map(line => `-# ${line}`).join("\n").slice(0, 1024);
+  if (!groupsAvailable) return [{ name: "Ranks", value: "Unavailable — Roblox membership lookup failed" }];
+  const memberships = getDivisionsFromGroupRoles(groupRoles);
+  const lines = memberships.map(group => `-# ${cleanBGCText(group.name, 50)}: ${cleanBGCText(membershipRankLabel(group), 90)}`);
+  if (!lines.length) return [{ name: "Ranks", value: "No membership found in the 16 current TARC groups." }];
+  const fields = [];
+  let batch = "";
+  for (const line of lines) {
+    if (batch && batch.length + line.length + 1 > 1024) {
+      fields.push({ name: fields.length ? "Ranks (continued)" : "Ranks", value: batch });
+      batch = "";
+    }
+    batch += (batch ? "\n" : "") + line;
+  }
+  if (batch) fields.push({ name: fields.length ? "Ranks (continued)" : "Ranks", value: batch });
+  return fields;
 }
 
 async function resolveBGCInput(input) {
@@ -1205,7 +1167,7 @@ async function buildBGCEmbed({ usernameInput, discordUser, guildId }) {
       { name: "Playtime", value: cachedProfile?.playTimeSeconds == null ? "Not synced" : formatCompactTime(cachedProfile.playTimeSeconds), inline: true },
       { name: "Kills", value: cachedProfile?.kills == null ? "Not synced" : formatNumber(cachedProfile.kills), inline: true },
       { name: "Punishments", value: punishmentValue, inline: true },
-      { name: "Ranks", value: bgcRanks(groupRoles, groupsAvailable) }
+      ...bgcRanks(groupRoles, groupsAvailable)
     )
     .setFooter({ text: `Roblox ID: ${resolved.userId}` });
   if (evidence.length) embed.addFields({ name: "Background", value: evidence.join("\n").slice(0, 1024) });
@@ -1434,7 +1396,8 @@ app.post("/roblox-actions/complete", async (req, res) => {
 
 // ==================== DISCORD ====================
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.DirectMessages, GatewayIntentBits.MessageContent]
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.DirectMessages, GatewayIntentBits.MessageContent],
+  partials: [Partials.Channel]
 });
 
 function setBotStatus() {
@@ -1704,7 +1667,7 @@ client.once(Events.ClientReady, async () => {
     // Global/User Install commands must be one authoritative set.
     // Bulk overwrite prevents a restart from leaving /ask registered while one
     // of the game commands silently fails or becomes stale.
-    const globalCommands = [getGlobalAskCommand(), getGlobalTeachCommand(), getServerScanCommand(), ...getBsaCommands(), getBsaFormatCommand(), ...getRegimentalCommands(), getRtrReworkCommand(), getUksfReworkCommand(), ...getGlobalGameCommands(), ...getBlacklistCommands()];
+    const globalCommands = [getGlobalAskCommand(), getGlobalTeachCommand(), ...getGlobalGameCommands(), ...getBlacklistCommands()];
     const registeredGlobalCommands = await rest.put(
       Routes.applicationCommands(CLIENT_ID),
       { body: globalCommands }
@@ -1750,86 +1713,32 @@ client.once(Events.ClientReady, async () => {
     console.warn("[SCAN ROLES] BSA guild registration skipped: BSA_GUILD_ID missing or protected.");
   }
 
-  const bsaFormatRegistration = getBsaGuildFormatRegistration();
-  if (bsaFormatRegistration) {
-    try {
-      const rest = new REST({ version: "10" }).setToken(DISCORD_TOKEN);
-      const route = Routes.applicationGuildCommands(CLIENT_ID, bsaFormatRegistration.guildId);
-      const registered = await rest.post(route, { body: bsaFormatRegistration.command });
-      const current = await rest.get(route);
-      const verified = Array.isArray(current) &&
-        current.some(c => c.id === registered.id && c.name === "bsa-format");
-      if (!verified) throw new Error("Command not found in BSA guild registration after upsert");
-      console.log("[BSA FORMAT] Guild-specific /bsa-format registration confirmed for configured BSA guild.");
-    } catch (err) {
-      console.error("[BSA FORMAT] Guild-specific command registration failed; code:",
-        String(err?.code || err?.status || "unknown"));
-    }
-  } else {
-    console.warn("[BSA FORMAT] Guild command not registered: BSA owner, target or protected TARC ID configuration invalid.");
-  }
-
-  // The new regimental servers have no predetermined IDs. Only register
-  // instant guild commands if this Discord account owns the guild and its ID
-  // is not the live TARC server, main BSA server, or any scanned TARC source.
-  const regimentRest = new REST({ version: "10" }).setToken(DISCORD_TOKEN);
+  // Remove stale temporary guild-scoped copies as well as the global commands.
+  // Do not overwrite unrelated guild commands or change BSA roles/channels.
+  const cleanupRest = new REST({ version: "10" }).setToken(DISCORD_TOKEN);
   for (const guild of client.guilds.cache.values()) {
-    try {
-      const result = await registerRegimentalGuildCommands(regimentRest,CLIENT_ID,guild);
-      if(result.registered) console.log("[BSA REGIMENT] Commands registered in safe owner guild: "+result.guildId);
-    } catch(e){
-      console.error("[BSA REGIMENT] Guild command registration failed; code:",
-        String(e?.code||e?.status||"unknown"));
-    }
-  }
-
-  // Temporary, role-only RTR command. Register it in ONE explicitly
-  // configured existing RTR guild, never through an all-guild bulk PUT.
-  const rtrGuild = client.guilds.cache.get(String(process.env.BSA_RTR_GUILD_ID || ""));
-  if (rtrGuild) {
-    try {
-      const result=await registerRtrRoleOnlyGuildCommand(regimentRest,CLIENT_ID,rtrGuild);
-      if(result.registered)
-        console.log("[BSA RTR] Role-only command registered in configured RTR guild.");
-      else console.warn("[BSA RTR] Registration blocked:",result.reason);
-    } catch(e) {
-      console.error("[BSA RTR] Scoped registration failed:",String(e?.code||e?.status||"unknown"));
-    }
-  } else {
-    console.warn("[BSA RTR] Set BSA_RTR_GUILD_ID to the exact existing RTR server ID to enable the role-only command there.");
-  }
-
-  // Exact verified UKSF guild, as provided by the owner in the Nov 23 scan.
-  // No global server rebuild and no new Railway guild-ID variable required.
-  const uksfGuild=client.guilds.cache.get(UKSF_GUILD_ID);
-  if(uksfGuild){
-    try{
-      const registered=await registerUksfReworkGuildCommand(regimentRest,CLIENT_ID,uksfGuild);
-      if(registered.registered)console.log("[UKSF REWORK] Scoped command ready in verified UKSF guild.");
-      else console.warn("[UKSF REWORK] Registration blocked:",registered.reason);
-    }catch(e){
-      console.error("[UKSF REWORK] Registration failed; code:",String(e?.code||e?.status||"unknown"));
-    }
+    await removeRetiredGuildCommands(cleanupRest, guild.id);
   }
 });
 
-client.on(Events.GuildCreate, async guild => {
+async function removeRetiredGuildCommands(rest, guildId) {
   try {
-    const rest = new REST({ version: "10" }).setToken(DISCORD_TOKEN);
-    const result = await registerRegimentalGuildCommands(rest,CLIENT_ID,guild);
-    if(result.registered) console.log("[BSA REGIMENT] Commands registered after invite: "+result.guildId);
-    if(guild.id===String(process.env.BSA_RTR_GUILD_ID||"")) {
-      const rtr=await registerRtrRoleOnlyGuildCommand(rest,CLIENT_ID,guild);
-      if(rtr.registered)console.log("[BSA RTR] Scoped role-only command registered after invite.");
+    const registered = await rest.get(Routes.applicationGuildCommands(CLIENT_ID, guildId));
+    if (!Array.isArray(registered)) return;
+    for (const command of registered) {
+      if (/^(?:bsa|psa)(?:-|$)/i.test(command.name) || command.name === "server-scan" || command.name === "server-audit") {
+        await rest.delete(Routes.applicationGuildCommand(CLIENT_ID, guildId, command.id));
+        console.log("[DISCORD] Retired guild command removed:", command.name);
+      }
     }
-    if(guild.id===UKSF_GUILD_ID) {
-      const uksf=await registerUksfReworkGuildCommand(rest,CLIENT_ID,guild);
-      if(uksf.registered)console.log("[UKSF REWORK] Scoped command registered after invite.");
-    }
-  } catch(e) {
-    console.error("[BSA REGIMENT] New guild registration failed; code:",
-      String(e?.code||e?.status||"unknown"));
+  } catch (error) {
+    console.warn("[DISCORD] Retired command cleanup failed:", String(error?.code || error?.status || "unknown"));
   }
+}
+
+client.on(Events.GuildCreate, async guild => {
+  const rest = new REST({ version: "10" }).setToken(DISCORD_TOKEN);
+  await removeRetiredGuildCommands(rest, guild.id);
 });
 
 // /ask can be continued by replying to the bot in servers/regular bot DMs.
@@ -1861,7 +1770,9 @@ function rememberAssistantMessage(message, question, answer) {
 }
 
 client.on(Events.MessageCreate, async message => {
-  if (message.author.bot || !message.reference?.messageId || !message.content?.trim()) return;
+  if (message.author.bot) return;
+  if (await handlePrivateServerScanMessage(message)) return;
+  if (!message.reference?.messageId || !message.content?.trim()) return;
   const key = message.author.id + ":" + message.channelId;
   if (assistantReplyBusy.has(key)) return;
   try {
@@ -1910,13 +1821,11 @@ client.on(Events.GuildMemberUpdate, async (before,after) => {
 });
 
 client.on(Events.InteractionCreate, async interaction => {
-  if (await handleUksfReworkInteraction(interaction)) return;
-  if (await handleRtrRoleOnlyInteraction(interaction)) return;
-  if (await handleRegimentalInteraction(interaction)) return;
-  if (await handleBsaFormatInteraction(interaction)) return;
-  if (await handleBsaInteraction(interaction)) return;
+  if (interaction.isChatInputCommand?.() && /^(?:(?:bsa|psa)(?:-|$)|server-scan$|server-audit$)/i.test(interaction.commandName)) {
+    await interaction.reply({ content: "This slash command is no longer available.", ephemeral: true }).catch(() => {});
+    return;
+  }
   if (await handleScanRolesInteraction(interaction)) return;
-  if (await handleServerScanInteraction(interaction)) return;
   if (await handleEmbedInteraction(interaction)) return;
   if (await handleBlacklistInteraction(interaction)) return;
   if (await handleWorldInteraction(interaction)) return;

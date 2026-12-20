@@ -9,6 +9,8 @@ import {
 } from "./assistantState.js";
 import { buildExternalGroupContext, findRelevantExternalGroups } from "./externalGroups.js";
 import { buildServerKnowledge } from "./serverKnowledge.js";
+import { TARC_GROUPS, fetchPublicGroupRoles, currentTarcMemberships, membershipRankLabel } from "./tarcGroups.js";
+import { parseMembershipQuestion, resolveMembershipTarget } from "./membershipLookup.js";
 import {
   TARC_KNOWLEDGE,
   CONTENT_CREATOR_MANAGER_ROLE_ID,
@@ -22,7 +24,7 @@ const MAIN_GUILD_ID = String(process.env.TARC_MAIN_GUILD_ID || process.env.GUILD
 
 const ROBLOX_USERS_URL = "https://users.roblox.com/v1/usernames/users";
 const ROBLOX_GROUPS_BASE = "https://groups.roblox.com/v1/groups";
-const ROBLOX_USER_GROUPS_BASE = "https://groups.roblox.com/v2/users";
+
 
 const OFFICIAL_CHANNELS = {
   publicAnnouncements: { id: "1318201600216666240", name: "Public Announcements", kind: "announcement" },
@@ -212,7 +214,7 @@ function normalize(text) {
 }
 
 async function fetchJson(url, options = {}) {
-  const response = await fetch(url, options);
+  const response = await fetch(url, { signal: AbortSignal.timeout(10000), ...options });
   const text = await response.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = null; }
@@ -484,29 +486,48 @@ async function resolveRobloxUsername(username) {
   return { id: Number(user.id), username: String(user.name), displayName: String(user.displayName || user.name) };
 }
 
-async function buildRobloxUserSnapshot(question) {
+async function describeCurrentMemberships(user) {
+  if (!user?.id) return "No verified Roblox account was resolved. Provide an exact Roblox username, user ID, or verified Discord mention.";
+  try {
+    const groupRoles = await fetchPublicGroupRoles(user.id, fetchJson);
+    const memberships = currentTarcMemberships(groupRoles);
+    const lines = memberships.map(group => "- " + group.name + ": " + membershipRankLabel(group));
+    return [
+      `Resolved Roblox user: ${user.username} (user ID: ${user.id})`,
+      "Current TARC Roblox memberships:",
+      ...(lines.length ? lines : ["No membership found in the 16 current tracked TARC groups."]),
+      "Based on the live Roblox response; private/unavailable membership data cannot be verified."
+    ].join("\n");
+  } catch {
+    return `Resolved Roblox user: ${user.username} (user ID: ${user.id})\nRoblox group membership lookup unavailable. I cannot verify their current TARC ranks or divisions right now.`;
+  }
+}
+
+async function buildRobloxUserSnapshot(question, interaction) {
+  const request = parseMembershipQuestion(question);
+  if (request) {
+    try {
+      const user = await resolveMembershipTarget(request, interaction, {
+        mainGuildId: MAIN_GUILD_ID, rowifiToken: String(process.env.ROWIFI_API_TOKEN || ""),
+        fetchJson, resolveRobloxUsername
+      });
+      if (!user && (request.kind === "self" || request.kind === "discord")) {
+        return "I couldn't verify the RoWifi-linked Roblox account for that Discord user. Give me the exact Roblox username or profile link and I can check their current TARC groups.";
+      }
+      return describeCurrentMemberships(user);
+    } catch {
+      return "The Roblox or RoWifi account lookup is currently unavailable. I cannot verify the requested ranks or groups.";
+    }
+  }
   const candidates = extractLikelyUsernameCandidates(question);
   if (!candidates.length) return "No clear Roblox username was detected for a user-specific lookup.";
-
   for (const candidate of candidates) {
     try {
       const user = await resolveRobloxUsername(candidate);
-      if (!user) continue;
-      const groupData = await fetchJson(`${ROBLOX_USER_GROUPS_BASE}/${user.id}/groups/roles`);
-      const memberships = (groupData?.data || [])
-        .filter((entry) => Object.values(TARC_KNOWLEDGE.groups).some((g) => g.id === Number(entry?.group?.id)))
-        .map((entry) => `${entry.group.name}: ${entry.role.name} (rank ${entry.role.rank})`);
-
-      return [
-        `Resolved Roblox user: ${user.username} (display name: ${user.displayName}, user ID: ${user.id})`,
-        `Relevant TARC/AS memberships: ${memberships.length ? memberships.join(" | ") : "none found in the tracked TARC/AS groups"}`
-      ].join("\n");
-    } catch {
-      // Try next candidate.
-    }
+      if (user) return describeCurrentMemberships(user);
+    } catch { /* Try the next explicit candidate. */ }
   }
-
-  return `Possible username(s) detected (${candidates.join(", ")}), but none could be confidently resolved. Ask for the exact Roblox username if identity matters.`;
+  return "No exact Roblox username could be verified. Ask for the exact Roblox username if identity matters.";
 }
 
 function questionNeedsExternalGroupLiveCheck(question, groups) {
@@ -551,7 +572,7 @@ async function buildExternalLiveContext(question) {
   return snapshots.join("\n\n");
 }
 
-async function buildLiveContext(question, client) {
+async function buildLiveContext(question, client, interaction) {
   const groups = findRelevantGroups(question);
   const groupSnapshots = [];
   for (const group of groups) {
@@ -560,7 +581,7 @@ async function buildLiveContext(question, client) {
 
   const [discordRoles, robloxUser, externalLive, exactRoles] = await Promise.all([
     buildDiscordRoleSnapshot(question, client),
-    buildRobloxUserSnapshot(question),
+    buildRobloxUserSnapshot(question, interaction),
     buildExternalLiveContext(question),
     getExactRoleHolderSnapshot(question)
   ]);
@@ -759,11 +780,8 @@ async function getExactRoleHolderSnapshot(question) {
   const terms = EXACT_ROLE_QUERIES.filter((term) => q.includes(term));
   if (!terms.length) return "No exact-role authoritative lookup was required.";
 
-  const groups = [
-    TARC_KNOWLEDGE.groups.main,
-    TARC_KNOWLEDGE.groups.archivedStudios,
-    ...(TARC_KNOWLEDGE.groups.cis ? [TARC_KNOWLEDGE.groups.cis] : [])
-  ];
+  const relevant = findRelevantGroups(question);
+  const groups = [...new Map([TARC_GROUPS.main, TARC_KNOWLEDGE.groups.archivedStudios, TARC_GROUPS.cis, ...relevant].map(group => [group.id, group])).values()];
   const lines = [];
 
   for (const group of groups) {
@@ -940,7 +958,7 @@ TRUTH / REASONING
 - Understand the bot's own slash commands from TARC_KNOWLEDGE.botCommands. Recommend the relevant command when useful, especially /ranks for a formatted XP-rank list and /help for the full command list, but still answer the user's question directly when the knowledge is already available.
 - Treat phrases such as "rank progression", "progression tree", "in-game ranks", "XP ranks", "what rank is after X", and "how much XP for X" as references to the Republic in-game XP rank tree unless context clearly indicates a different rank structure.
 - TARC CIS is an official internal faction, not an unrelated external Star Wars group. Keep Republic and CIS rank structures separate.
-- For CIS rank-holder questions, prefer live Roblox data from the TARC CIS group (758496158) when available. Do not invent private BX/Death Watch links or restricted CIS information.
+- For CIS rank-holder questions, use the current CIS main group and its tracked BX Commandos, Magna Guards and Death Watch groups where relevant. Use the official group registry; never invent private or restricted information.
 - CIS officer ranks are O1 Sergeant through O5 Tactical Colonel; CIS HICOM is X1 Brigadier General through X3 Senior General; Count Dooku and General Grievous are CIS Leadership roles. Darth Sidious is a top leadership/ceremonial role associated with the Supreme Chancellor-level holder.
 - Do not claim you permanently learned a new TARC fact from a random user's statement.
 - If a question can be answered by combining multiple known TARC rules, do that rather than saying "I don't know".
@@ -1120,6 +1138,14 @@ export async function askTarcAssistant({ question, interaction, client, replyCon
   noteTopic(cleanQuestion);
   await recordQuestionTrend(cleanQuestion);
 
+  // Direct membership questions use authoritative data, not a model's guess.
+  if (parseMembershipQuestion(cleanQuestion)) {
+    const result = await buildRobloxUserSnapshot(cleanQuestion, interaction);
+    const answer = result.length > 1950 ? result.slice(0, 1947) + "..." : result;
+    saveConversationTurn(conversationKey, cleanQuestion, answer);
+    return answer;
+  }
+
   const [
     callerContext,
     liveContext,
@@ -1129,7 +1155,7 @@ export async function askTarcAssistant({ question, interaction, client, replyCon
     dynamicTrends
   ] = await Promise.all([
     getCallerDiscordContext(client, interaction.user.id),
-    buildLiveContext(cleanQuestion, client),
+    buildLiveContext(cleanQuestion, client, interaction),
     buildOfficialAnnouncementContext(cleanQuestion, client),
     buildServerKnowledge(cleanQuestion, client, interaction),
     getPublicTeachingContext(cleanQuestion, 12),
