@@ -1,3 +1,5 @@
-// Keep deployments with the previous Railway group setting on the migrated Republic.
-const configured = String(process.env.ROBLOX_GROUP_ID || "").trim();
-export const tarcGroupId = !configured || configured === "35324584" ? "15743057" : configured;
+import { TARC_GROUPS } from "./tarcGroups.js";
+
+// The current Republic community is authoritative. An old Railway variable
+// must not silently send rank lookups or mutations to a retired group.
+export const tarcGroupId = String(TARC_GROUPS.main.id);

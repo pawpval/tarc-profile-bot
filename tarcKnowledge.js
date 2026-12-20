@@ -1,3 +1,5 @@
+import { TARC_GROUPS, TARC_GROUP_LIST } from "./tarcGroups.js";
+
 export const TARC_KNOWLEDGE = {
   identity: {
     fullName: "The Grand Republic Clone Army",
@@ -34,24 +36,9 @@ export const TARC_KNOWLEDGE = {
   },
 
   groups: {
-    main: { id: 15743057, name: "The Grand Republic Clone Army", aliases: ["tarc", "republic army", "main group"] },
-    archivedStudios: { id: 11505055, name: "Archived Studios", aliases: ["as", "archived studios", "archived framework", "studio"] },
-    attack212th: { id: 1076106181, name: "212th Attack Battalion", aliases: ["212th", "212", "212th attack battalion"] },
-    group327th: { id: 35326823, name: "327th", aliases: ["327th", "327"] },
-    elite41st: { id: 1079943154, name: "41st Elite Corps", aliases: ["41st", "41st elite corps"] },
-    legion501st: { id: 328837656, name: "501st Legion", aliases: ["501st", "501", "501st legion"] },
-    recon91st: { id: 35326817, name: "91st Reconnaissance Corps", aliases: ["91st", "91", "91st reconnaissance corps"] },
-    arc: { id: 588263252, name: "Advanced Recon Commandos", aliases: ["arc", "advanced recon commandos", "advanced recon commando"] },
-    cg: { id: 438957801, name: "Coruscant Guard", aliases: ["cg", "coruscant guard"] },
-    rg: { id: 392327468, name: "Red Guard", aliases: ["rg", "red guard", "red guards"] },
-    rc: { id: 389792193, name: "Republic Commandos", aliases: ["rc", "republic commandos", "republic commando"] },
-    ri: { id: 986120669, name: "Republic Intelligence", aliases: ["ri", "republic intelligence"] },
-    sg: { id: 1019422888, name: "Senate Guard", aliases: ["sg", "senate guard"] },
-    cis: {
-      id: 758496158,
-      name: "TARC Confederacy of Independent Systems",
-      aliases: ["cis", "confederacy", "confederacy of independent systems", "separatists", "separatist", "tarc cis"]
-    }
+    ...TARC_GROUPS,
+    // Separate, previously configured studio group; no replacement ID supplied.
+    archivedStudios: { id: 11505055, name: "Archived Studios", aliases: ["as", "archived studios", "archived framework", "studio"] }
   },
 
   terminology: {
@@ -137,12 +124,13 @@ export const TARC_KNOWLEDGE = {
       ]
     },
     units: {
-      bxCommandos: "BX Commandos are a CIS-side unit/faction. Do not provide private BX group links unless the owner explicitly adds them to public knowledge.",
-      deathWatch: "Death Watch is a CIS-side unit/faction. Do not provide private Death Watch group links unless the owner explicitly adds them to public knowledge."
+      bxCommandos: "BX Commandos are a CIS-side unit/faction. Current official group: https://www.roblox.com/communities/1083108769.",
+      magnaGuards: "Magna Guards are a CIS-side unit. Current official group: https://www.roblox.com/communities/85128957.",
+      deathWatch: "Death Watch is a CIS-side unit/faction. Current official group: https://www.roblox.com/communities/349364598."
     },
     guidance: [
       "If someone asks their CIS rank, who leads CIS, or who currently holds a CIS role, prefer a live lookup against Roblox group 758496158.",
-      "If someone asks how to join BX Commandos or Death Watch, explain that they are CIS-side opportunities and direct them toward current public CIS recruitment/official announcements if available; do not invent a private group link.",
+      "If someone asks how to join BX Commandos, Magna Guards or Death Watch, use the current official group registry and direct them toward CIS recruitment or official announcements for eligibility.",
       "If a question says CIS, Separatists, BX, General Grievous, Count Dooku, or a CIS rank, interpret it as TARC CIS context unless the user clearly means general Star Wars lore.",
       "Never mix CIS O/X ranks into the Republic XP rank progression or Republic Chain of Command."
     ]
@@ -396,6 +384,8 @@ export function buildKnowledgeText() {
 TARC IDENTITY
 Name: ${k.identity.fullName} (${k.identity.shortName})
 Roblox group: ${k.identity.robloxGroup}
+Current internal Roblox groups (live rank lookups use these IDs):
+${TARC_GROUP_LIST.map(group => `${group.name}: https://www.roblox.com/communities/${group.id}`).join("\n")}
 Main Discord: ${k.identity.mainDiscord}
 Reports & Appeals: ${k.identity.reportsAppealsDiscord}
 Lawbook: ${k.identity.lawbook}

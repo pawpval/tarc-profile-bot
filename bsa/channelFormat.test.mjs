@@ -212,10 +212,11 @@ test("guild-only immediate registration is restricted to BSA and uses a valid gu
  assert.equal(getBsaGuildFormatRegistration({...env,BSA_OWNER_DISCORD_ID:""}),null);
  assert.equal(getBsaGuildFormatRegistration({BSA_GUILD_ID:GUILD,BSA_OWNER_DISCORD_ID:OWNER}),null);
 });
-test("server uses single guild command POST and verifies registration without bulk-overwriting BSA",async()=>{
+test("server retires temporary BSA slash commands without disabling the independent autoranker",async()=>{
  const server=await readFile(new URL("../server.js",import.meta.url),"utf8");
- assert.match(server,/getBsaGuildFormatRegistration\(\)/);
- assert.match(server,/await rest\.post\(route, \{ body: bsaFormatRegistration\.command \}\)/);
- assert.match(server,/await rest\.get\(route\)/);
- assert.doesNotMatch(server,/rest\.put\(Routes\.applicationGuildCommands\(CLIENT_ID, bsaFormatRegistration\.guildId\)/);
+ assert.doesNotMatch(server,/getBsaGuildFormatRegistration\(\)|getBsaCommands\(\)|registerRegimentalGuildCommands\(/);
+ assert.doesNotMatch(server,/handleBsaFormatInteraction\(interaction\)|handleBsaInteraction\(interaction\)/);
+ assert.match(server,/startBsaAutoRank\(\)/);
+ assert.match(server,/rest\.delete\(Routes\.applicationGuildCommand\(CLIENT_ID, guildId, command\.id\)\)/);
+ assert.match(server,/removeRetiredGuildCommands\(cleanupRest, guild\.id\)/);
 });

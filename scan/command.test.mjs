@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getServerScanCommand, handleServerScanInteraction, serverScanConfiguration } from './serverScanCommand.js';
+import { getServerScanCommand, handleServerScanInteraction, serverScanConfiguration, handlePrivateServerScanMessage } from './serverScanCommand.js';
 
 const mainId = '123456789012345678';
 const ownerId = '999999999999999999';
@@ -109,4 +109,30 @@ test('DMs and missing trusted-owner configuration fail closed',async()=>{
   const i=interaction(ownerId,owned);
   await handleServerScanInteraction(i,{mainGuildId:'',ownerId:''});
   assert.equal(exported(i),undefined);
+});
+
+
+test('private DM scan is owner-only and never sends ephemeral-only flags to the DM',async()=>{
+  const g=mockGuild(mainId,ownerId,'TARC');
+  g.members.fetch=async()=>({permissions:{has:()=>true}});
+  const makeMessage=(userId, guildId=null)=>{
+    const sent=[];
+    return {content:'!server-scan '+mainId,author:{id:userId,bot:false},guildId,
+      client:{guilds:{fetch:async()=>g}},channel:{send:async p=>{sent.push(p);}},sent};
+  };
+  const other=makeMessage(outsiderId);
+  const before=scans;
+  assert.equal(await handlePrivateServerScanMessage(other,{mainGuildId:mainId,ownerId}),true);
+  assert.equal(other.sent.length,0);
+  assert.equal(scans,before);
+  const publicMessage=makeMessage(ownerId,mainId);
+  assert.equal(await handlePrivateServerScanMessage(publicMessage,{mainGuildId:mainId,ownerId}),false);
+  assert.equal(publicMessage.sent.length,0);
+  const own=makeMessage(ownerId);
+  assert.equal(await handlePrivateServerScanMessage(own,{mainGuildId:mainId,ownerId}),true);
+  const result=own.sent.find(p=>p.files?.length);
+  assert.ok(result);
+  assert.equal(result.flags,undefined);
+  assert.equal(result.ephemeral,undefined);
+  assert.equal(JSON.parse(result.files[0].attachment.toString()).guild.id,mainId);
 });
