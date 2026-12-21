@@ -152,7 +152,7 @@ function itemScore(item, terms, general, recruitment=false) {
   }
   // For a specific request, unrelated recent chat should never outrank an
   // older message that actually mentions the requested topic.
-  if (!general && terms.length && matches === 0) return -1;
+  if (!general && terms.length && matches === 0) return -Infinity;
   if (SOURCE_CHANNELS.test(item.channelName)) score += general ? 7 : 2;
   const ageHours = Math.max(0, (Date.now() - item.createdAt) / 3600000);
   score += Math.max(0, 9 - Math.log2(1 + ageHours) * 1.4);
@@ -178,7 +178,7 @@ export function pickEvidence(items, terms, general, recruitment=false) {
     for (const item of ranked) {
       if (selected.length >= 36 || budget <= 450) break;
       if (used.has(item.id)) continue;
-      if (!general && terms.length && item.score < 0) continue;
+      if (item.score === -Infinity) continue;
       const count = perChannel.get(item.channelId) || 0;
       if (count >= phase) continue;
       const deadline=closingTime(item.text,item.createdAt);

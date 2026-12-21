@@ -132,7 +132,15 @@ function channelAccess(channel,actor,bot,guild){
   return channel?.guildId===guild.id&&channel.type===ChannelType.GuildText&&both(actor)&&both(bot);
 }
 function publicChannel(channel,guild){return channel.permissionsFor(guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel);}
-async function fetchMember(guild,id){return guild.members.fetch({user:id,force:true}).catch(()=>null);}
+async function fetchMember(guild,id,{strict=false}={}){
+  try{return await guild.members.fetch({user:id,force:true});}
+  catch(error){
+    // Unknown Member is the only definitive absence. Network/permission errors
+    // must never be interpreted as absence when checking a private case target.
+    if(strict && Number(error?.code)!==10007)throw error;
+    return null;
+  }
+}
 export function createModeration({client,config=moderationConfig(),store=createModerationStore(config.dataDir),logger=console,now=Date.now}={}) {
   let state=null,chain=Promise.resolve();
   function serial(work){const p=chain.then(work);chain=p.catch(()=>{});return p;}
@@ -183,7 +191,7 @@ export function createModeration({client,config=moderationConfig(),store=createM
         const ensureTarget=async(id,{allowAbsent=false}={})=>{
           if(!ID.test(String(id)))deny("Provide a valid Discord member ID.");
           if(String(id)===String(guild.ownerId)||String(id)===config.ownerId)deny("Ownership is protected.");
-          const target=await fetchMember(guild,id);
+          const target=await fetchMember(guild,id,{strict:allowAbsent});
           if(!target){if(allowAbsent)return null;deny("That user is not a verified current member of this server.");}
           const problem=targetDenial({actor,target,bot,guild,config});
           if(problem)deny(problem);
@@ -223,7 +231,7 @@ export function createModeration({client,config=moderationConfig(),store=createM
           targetId=warning.targetId;
           await ensureTarget(targetId);
           // Do not allow a lower/equal-ranked moderator to revoke a superior's warning.
-          const issuer=await fetchMember(guild,warning.actorId);
+          const issuer=await fetchMember(guild,warning.actorId,{strict:true});
           if(issuer&&issuer.id!==actor.id&&!isOwner(guild,actor,config)&&!above(actor,issuer))deny("Only the issuing moderator or a higher-ranked member can revoke this warning.");
           if(!issuer&&!isOwner(guild,actor,config)&&warning.actorId!==actor.id)deny("Ownership must review warnings whose original issuer is no longer in the server.");
           detail="warning #"+id;
