@@ -1656,7 +1656,17 @@ function getHelpCommandLines() {
   return lines;
 }
 
-const communityChat = createCommunityChat({ client });
+const communityChat = createCommunityChat({
+  client,
+  // One explicit owner-requested post, not a recurring startup behaviour.
+  // Expires at 02:30 on 22 December (UTC+8) if deployment is delayed.
+  manualPrompt: {
+    id: "owner-prompt-2026-12-21-1617",
+    issuedAt: Date.parse("2026-12-21T16:17:00Z"),
+    expiresAt: Date.parse("2026-12-21T18:30:00Z"),
+    text: "What's one thing you'd most like to see added or improved in the next TARC update?"
+  }
+});
 const moderation = createModeration({ client });
 const moderationGuildId = moderationConfig().guildId;
 
