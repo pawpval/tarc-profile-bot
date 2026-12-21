@@ -7,7 +7,7 @@ const GUILD = "123456789012345678";
 const CHANNEL = DEFAULT_PUBLIC_CHAT_ID;
 const log = { log(){}, warn(){} };
 
-function fixture({ saved = null, activeChat = false, guild = GUILD, enabled = true, wrongChannel = false, reply } = {}) {
+function fixture({ saved = null, activeChat = false, guild = GUILD, enabled = true, wrongChannel = false, reply, manualPrompt = null, previousPost = null } = {}) {
   let time = 100000000;
   let current = saved;
   let recent = activeChat;
@@ -17,12 +17,12 @@ function fixture({ saved = null, activeChat = false, guild = GUILD, enabled = tr
   const config = {enabled, guildId: GUILD, channelId: CHANNEL, dataDir:"unused"};
   const channel = {
     id: CHANNEL, guildId:guild, type:wrongChannel ? ChannelType.GuildVoice : ChannelType.GuildText,
-    messages:{fetch:async()=>new Map(recent ? [["recent",{createdTimestamp:time-IDLE_WINDOW+1}]] : [])},
-    send:async payload=>{sent.push(payload);return {id:promptId};}
+    messages:{fetch:async()=>new Map([...(recent ? [["recent",{createdTimestamp:time-IDLE_WINDOW+1}]] : []),...(previousPost ? [["previous",previousPost]] : [])])},
+    send:async payload=>{sent.push(payload);return {id:promptId,createdTimestamp:time};}
   };
   const store = {load:async()=>current,save:async state=>{current=structuredClone(state);}};
-  const client = {channels:{fetch:async()=>channel}};
-  const make = () => createCommunityChat({client,config,store,now:()=>time,random:()=>0,logger:log,
+  const client = {user:{id:"bot-id"},channels:{fetch:async()=>channel}};
+  const make = () => createCommunityChat({client,config,store,manualPrompt,now:()=>time,random:()=>0,logger:log,
     generatePrompt:async()=>"",generateReply:async input=>{generated.push(input);return reply ? reply(input) : "That's a good shout!";}});
   const bot = make();
   function message(id, text="I'd like more events", extra={}) {
@@ -146,4 +146,37 @@ test("announcement starters never include sensitive topics or links",async()=>{
   assert.match(q,/suggestions channel/);
   const denied={channels:{fetch:async id=>({id,guildId:GUILD,guild:{roles:{everyone:{}}},permissionsFor:()=>({has:()=>false}),messages:{fetch:async()=>{throw Error("must not fetch");}}})}};
   assert.equal(await generateUpdateStarter({client:denied,config:{guildId:GUILD}},{apiKey:""}),"");
+});
+
+test("one explicit owner startup question posts even in active chat, resets the eight-hour interval, and does not repeat on restart",async()=>{
+  const prompt={id:"one-time-test",issuedAt:99999999,expiresAt:100000000+60*60*1000,text:"What would you like added in the next update?"};
+  const f=fixture({manualPrompt:prompt,activeChat:true});
+  assert.equal(await f.bot.tick(),true);
+  assert.equal(f.sent.length,1);
+  assert.equal(f.sent[0].content,prompt.text);
+  assert.equal(f.snapshot().nextAt,100000000+PROMPT_INTERVAL);
+  assert.equal(f.snapshot().consumedManualPrompt,prompt.id);
+  assert.equal(await f.bot.tick(),false);
+  await f.bot.handleMessage(f.message("member","More quests"));
+  assert.equal(f.replies.length,1);
+  assert.equal(await f.make().tick(),false);
+  assert.equal(f.sent.length,1);
+  f.advance(PROMPT_INTERVAL-1);
+  f.quiet();
+  assert.equal(await f.bot.tick(),false);
+  f.advance(1);
+  assert.equal(await f.bot.tick(),true);
+  assert.equal(f.sent.length,2);
+});
+test("a one-time prompt expires, respects disabled or wrong-guild settings, and checks Discord history after lost state",async()=>{
+  const prompt={id:"one-time-test",issuedAt:99999999,expiresAt:100000000+3600000,text:"What would you like added in the next update?"};
+  for(const f of [fixture({manualPrompt:{...prompt,expiresAt:99999999}}),fixture({manualPrompt:prompt,enabled:false}),fixture({manualPrompt:prompt,guild:"999999999999999999"})]){
+    assert.equal(await f.bot.tick(),false);
+    assert.equal(f.sent.length,0);
+  }
+  const f=fixture({manualPrompt:prompt,previousPost:{id:"existing",author:{id:"bot-id"},createdTimestamp:100000000,content:prompt.text}});
+  assert.equal(await f.bot.tick(),false);
+  assert.equal(f.sent.length,0);
+  assert.equal(f.snapshot().consumedManualPrompt,prompt.id);
+  assert.equal(f.snapshot().nextAt,100000000+PROMPT_INTERVAL);
 });

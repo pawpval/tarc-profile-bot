@@ -289,7 +289,7 @@ export function createCommunityChatStore(dataDir) {
 export function createCommunityChat({
   client, config = communityChatConfig(), store = createCommunityChatStore(config.dataDir),
   generateReply = generateCommunityReply, generatePrompt = generateUpdateStarter, now = Date.now, random = Math.random,
-  logger = console
+  logger = console, manualPrompt = null
 } = {}) {
   let schedule = null;
   let active = null;
@@ -311,9 +311,61 @@ export function createCommunityChat({
         recent,
         recentGenerated: Array.isArray(saved?.recentGenerated) ? saved.recentGenerated.filter(x=>typeof x==="string").slice(-12) : []
       };
+      if (typeof saved?.consumedManualPrompt === "string") schedule.consumedManualPrompt = saved.consumedManualPrompt;
       if (saved?.version !== 2) await store.save(schedule);
     })();
     return initializing;
+  }
+
+  function manualPromptDue() {
+    return manualPrompt && typeof manualPrompt.id === "string" &&
+      typeof manualPrompt.text === "string" && validateGeneratedStarter(manualPrompt.text) === manualPrompt.text &&
+      now() >= manualPrompt.issuedAt && now() < manualPrompt.expiresAt &&
+      schedule.consumedManualPrompt !== manualPrompt.id;
+  }
+
+  // For this explicit, time-limited owner request only. Check Discord history
+  // as a second deduplication safeguard if the deployment loses its data file.
+  async function findPreviousManualPost(channel) {
+    if (!client.user?.id) throw new Error("Bot identity unavailable");
+    let before;
+    for (let page = 0; page < 10; page++) {
+      const messages = await channel.messages.fetch(before ? {limit:100,before} : {limit:100});
+      const rows = [...messages.values()];
+      const match = rows.find(m => m.author?.id === client.user.id &&
+        m.content === manualPrompt.text && m.createdTimestamp >= manualPrompt.issuedAt);
+      if (match) return match;
+      if (rows.length < 100) return null;
+      const oldest = rows.reduce((a,b) => a.createdTimestamp < b.createdTimestamp ? a : b);
+      if (oldest.createdTimestamp < manualPrompt.issuedAt) return null;
+      if (!oldest.id || oldest.id === before) throw new Error("Manual prompt deduplication history incomplete");
+      before = oldest.id;
+    }
+    throw new Error("Manual prompt deduplication history incomplete");
+  }
+
+  async function postManualPrompt() {
+    const channel = await client.channels.fetch(config.channelId);
+    if (!validChannel(channel,config)) return false;
+    const existing = await findPreviousManualPost(channel);
+    if (now() >= manualPrompt.expiresAt) return false;
+    // Save before sending, to avoid repeated posts even if a restart happens
+    // between the Discord send and the next schedule write.
+    schedule.consumedManualPrompt = manualPrompt.id;
+    schedule.nextAt = (existing?.createdTimestamp || now()) + PROMPT_INTERVAL;
+    schedule.recentGenerated = [...schedule.recentGenerated,manualPrompt.text.toLowerCase()].slice(-12);
+    await store.save(schedule);
+    if (existing) {
+      logger.log("[COMMUNITY CHAT] One-time prompt already posted; schedule retained.");
+      return false;
+    }
+    const sent = await channel.send({content:manualPrompt.text,allowedMentions:NO_MENTIONS});
+    const postedAt = Number.isFinite(sent.createdTimestamp) ? sent.createdTimestamp : now();
+    schedule.nextAt = postedAt + PROMPT_INTERVAL;
+    active = {id:sent.id,prompt:manualPrompt.text,postedAt,attempts:new Set(),replies:0,chain:Promise.resolve()};
+    await store.save(schedule);
+    logger.log("[COMMUNITY CHAT] One-time owner-requested prompt posted; eight-hour interval started.");
+    return true;
   }
 
   async function tick() {
@@ -321,6 +373,7 @@ export function createCommunityChat({
     checking = true;
     try {
       await initialize();
+      if (manualPromptDue()) return await postManualPrompt();
       if (now() < schedule.nextAt) return false;
       // Advance the schedule before posting. No backlog bursts after downtime.
       schedule.nextAt = now() + PROMPT_INTERVAL;
@@ -400,7 +453,8 @@ export function createCommunityChat({
   function start() {
     if (started || stopped || !validConfig(config)) return false;
     started = true;
-    // Establish the schedule, not an immediate startup post.
+    // The ordinary schedule never posts immediately on startup; an explicit
+    // one-time owner request may override it within its limited time window.
     void tick();
     timer = setInterval(() => void tick(), 60000);
     timer.unref?.();

@@ -14,3 +14,5 @@ Configuration (optional):
 Test suite: `npm test` (includes mock scheduler and reply tests under scan/).
 
 The starter bank contains 120 questions. Occasionally a new question is generated from recent, public, non-sensitive development/community updates; serious announcements and personal or disciplinary matters are excluded. Greetings, pings to other users and unrelated replies are ignored. The bot never turns these replies into an extended conversation.
+
+The owner-requested 21 December one-time startup prompt is explicitly time-limited, records its consumed ID before sending, checks recent Discord history to avoid duplicates, and resets the normal interval to eight hours from the post. It does not change subsequent scheduled quiet-chat safeguards.
