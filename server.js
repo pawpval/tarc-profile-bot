@@ -1420,6 +1420,7 @@ function getGlobalAskCommand() {
         .setRequired(true)
         .setMaxLength(1000)
     )
+    .addBooleanOption(option => option.setName("private").setDescription("Only you see the reply; search channels you can access in the main TARC server"))
     .toJSON();
 
   // /ask is the one command that is deliberately available everywhere.
@@ -1908,20 +1909,19 @@ client.on(Events.InteractionCreate, async interaction => {
   if (interaction.commandName === "ask") {
     try {
       const question = interaction.options.getString("question", true).trim();
-      await interaction.deferReply();
-
-      const answer = await askTarcAssistant({
-        question,
-        interaction,
-        client
-      });
-
+      const privateMode = interaction.options.getBoolean("private") === true;
+      const mainGuild = String(process.env.TARC_MAIN_GUILD_ID || GUILD_ID || GUILD_IDS[0] || "");
+      if(privateMode && interaction.guildId !== mainGuild) {
+        return interaction.reply({content:"Private channel-aware questions must be asked in the main TARC server. Regular /ask remains available here.",ephemeral:interaction.inGuild(),allowedMentions:{parse:[]}});
+      }
+      await interaction.deferReply(privateMode ? {ephemeral:true} : {});
+      const answer = await askTarcAssistant({question,interaction,client,privateMode});
       const sent = await interaction.editReply({
         content: answer,
-        components: [askContinueRow()],
+        components: privateMode ? [] : [askContinueRow()],
         allowedMentions: { parse: [] }
       });
-      rememberAssistantMessage(sent, question, answer);
+      if(!privateMode) rememberAssistantMessage(sent, question, answer);
       return;
     } catch (err) {
       console.error("[DISCORD] /ask failed:", err);
