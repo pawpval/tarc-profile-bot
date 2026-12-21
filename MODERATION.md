@@ -1,0 +1,17 @@
+# TARC moderation & assistant update
+
+## Moderation
+Only registered as guild commands in the configured main TARC server. Four top-level slash commands: `/ban`, `/kick`, `/mute` (Discord timeout), and `/mod`. /mod contains unban, unmute, warn, warnings, clearwarn, history, case, purge, slowmode, lock, unlock, nickname, voice-mute, voice-unmute, deafen, undeafen, disconnect and access.
+
+The bot resolves the real Discord role IDs from exact normalized names: Ownership / Owner / Co-Owner, Leadership, LED Permission, Supreme Chancellor, Vice Chancellor, Supreme Commander, Grand Marshal, Management, Moderation Director, Senior/Junior/Trial Moderator, Moderator, MD Moderation, Head Moderator and Moderation Team. Owner identity also uses the actual guild owner (or configured trusted owner ID). Officer, HICOM and Ownership Key do not grant access. Role IDs are pinned in the existing data volume's `tarc-moderation.json`. Duplicate or recreated roles require ownership review; `/mod access refresh:true` explicitly re-resolves unique approved names.
+
+Every moderation request rechecks main guild, actor's membership/role IDs, target hierarchy and bot hierarchy. A staff member cannot act on a higher/equal-ranked member, themselves or ownership. Discord native permissions are also respected. No actual roles/permissions are granted to users by the bot. All results and case history are private. Actions require a reason; warnings retain their history and may be revoked. Purge is capped at 100 recent messages and skips pinned/bot/unknown/higher/equal-ranked authors. Lock only changes the public channel's @everyone SendMessages overwrite and restores exactly the saved value. No Trello or Roblox punishment data is changed.
+
+### Discord visibility
+Commands use default_member_permissions=0 (administrator-only by default) and are not global. Discord requires a separately authorized user OAuth bearer token to edit per-role command permissions; a bot token cannot set them. In Server Settings > Integrations > TARC Bot, configure each of ban, kick, mute, mod to allow the approved roles. Do not change app-wide permissions (public /ask and games must stay available). Administrators may still see commands; runtime checks deny everyone outside the role registry/ownership regardless of Administrator. No admin permission is granted by this update.
+
+### Storage and deployment
+Existing TARC_DATA_DIR / RAILWAY_VOLUME_MOUNT_PATH / BGC_CACHE_DIR is used, otherwise ./data. The registry and moderation case metadata are stored separately from game data. A persistent Railway volume is needed for durable history. The owner can inspect registered role IDs privately with /mod access. Discord API calls are performed only in response to explicitly invoked authorized commands.
+
+## Assistant
+/ask now discovers channel names, topics, posts and active threads on demand, samples up to 50 messages per eligible feed (up to 100 in relevant feeds), ranks evidence and identifies channel purposes. Recruitment deadlines use explicit Discord timestamps and relative expiry text, not guesses. A private:true option inside the main guild searches additional caller-and-bot-accessible feeds in an ephemeral response. Normal public and DM/group-DM responses only use public sources. Sensitive evidence channels are excluded; private queries do not feed public trends or conversation history. No voice transcription or continuous message archive is introduced. Existing RoWifi, Trello/BGC, game and management integrations remain intact.
