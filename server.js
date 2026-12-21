@@ -7,6 +7,7 @@ import { getChannelFormatCommands, handleChannelFormatInteraction } from "./chan
 import { getEventCommands, handleEventInteraction } from "./eventDM.js";
 import { getEmbedCommands, handleEmbedInteraction } from "./embedEditor.js";
 import { askTarcAssistant, teachTarcAssistant } from "./tarcAssistant.js";
+import { createCommunityChat } from "./communityChat.js";
 import { handleGameInteraction } from "./game/gameSystem.js";
 import { getGlobalGalacticCommands, getGuildGalacticCommands, handleGalacticInteraction, startGalacticScheduler } from "./game/galacticCommands.js";
 import { handlePrivateServerScanMessage } from "./scan/serverScanCommand.js";
@@ -1653,9 +1654,12 @@ function getHelpCommandLines() {
   return lines;
 }
 
+const communityChat = createCommunityChat({ client });
+
 client.once(Events.ClientReady, async () => {
   console.log(`[DISCORD] Logged in as ${client.user.tag}`);
   startGalacticScheduler(client);
+  communityChat.start();
 
   setBotStatus();
   setInterval(setBotStatus, 5 * 60 * 1000);
@@ -1772,6 +1776,7 @@ function rememberAssistantMessage(message, question, answer) {
 client.on(Events.MessageCreate, async message => {
   if (message.author.bot) return;
   if (await handlePrivateServerScanMessage(message)) return;
+  if (await communityChat.handleMessage(message)) return;
   if (!message.reference?.messageId || !message.content?.trim()) return;
   const key = message.author.id + ":" + message.channelId;
   if (assistantReplyBusy.has(key)) return;

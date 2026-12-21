@@ -1,0 +1,127 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { ChannelType } from "discord.js";
+import { createCommunityChat, generateCommunityReply, communityChatConfig, DEFAULT_PUBLIC_CHAT_ID, FIVE_HOURS, REPLY_WINDOW, IDLE_WINDOW } from "../communityChat.js";
+
+const GUILD = "123456789012345678";
+const CHANNEL = DEFAULT_PUBLIC_CHAT_ID;
+const log = { log(){}, warn(){} };
+
+function fixture({ saved = null, activeChat = false, guild = GUILD, enabled = true, wrongChannel = false, reply } = {}) {
+  let time = 100000000;
+  let current = saved;
+  let recent = activeChat;
+  let promptId = "prompt-1";
+  let generated = [];
+  const sent = [], replies = [];
+  const config = {enabled, guildId: GUILD, channelId: CHANNEL, dataDir:"unused"};
+  const channel = {
+    id: CHANNEL, guildId:guild, type:wrongChannel ? ChannelType.GuildVoice : ChannelType.GuildText,
+    messages:{fetch:async()=>new Map(recent ? [["recent",{createdTimestamp:time-IDLE_WINDOW+1}]] : [])},
+    send:async payload=>{sent.push(payload);return {id:promptId};}
+  };
+  const store = {load:async()=>current,save:async state=>{current=structuredClone(state);}};
+  const client = {channels:{fetch:async()=>channel}};
+  const make = () => createCommunityChat({client,config,store,now:()=>time,random:()=>0,logger:log,
+    generateReply:async input=>{generated.push(input);return reply ? reply(input) : "That's a good shout!";}});
+  const bot = make();
+  function message(id, text="I'd like more events", extra={}) {
+    return {author:{id,bot:false},guildId:GUILD,channelId:CHANNEL,createdTimestamp:time,
+      content:text,reply:async p=>{replies.push({id,...p});},...extra};
+  }
+  return {bot,sent,replies,generated,message,make,advance:ms=>{time+=ms;},quiet:()=>{recent=false;},snapshot:()=>current};
+}
+
+test("uses the historical public channel only, with explicit env override and opt-out",()=>{
+  assert.equal(communityChatConfig({GUILD_ID:GUILD}).channelId,DEFAULT_PUBLIC_CHAT_ID);
+  assert.equal(communityChatConfig({TARC_MAIN_GUILD_ID:GUILD,TARC_COMMUNITY_CHAT_CHANNEL_ID:"999999999999999999"}).channelId,"999999999999999999");
+  assert.equal(communityChatConfig({GUILD_ID:GUILD,TARC_COMMUNITY_CHAT_ENABLED:"false"}).enabled,false);
+});
+
+test("posts after five hours, no immediate post or backlog, avoids repeating recent prompts",async()=>{
+  const f=fixture();
+  assert.equal(await f.bot.tick(),false);
+  f.advance(FIVE_HOURS-1);
+  assert.equal(await f.bot.tick(),false);
+  f.advance(1);
+  assert.equal(await f.bot.tick(),true);
+  assert.equal(f.sent.length,1);
+  const first=f.sent[0].content;
+  const restarted=f.make();
+  assert.equal(await restarted.tick(),false);
+  f.advance(FIVE_HOURS*4);
+  assert.equal(await restarted.tick(),true);
+  assert.equal(f.sent.length,2);
+  assert.notEqual(f.sent[1].content,first);
+  assert.deepEqual(f.sent[1].allowedMentions,{parse:[],repliedUser:false});
+  assert.equal(await restarted.tick(),false);
+  assert.deepEqual(Object.keys(f.snapshot()).sort(),["nextAt","recent","version"]);
+});
+
+test("skips busy chat, wrong guild, wrong channel type, and disabled worker",async()=>{
+  const busy=fixture({activeChat:true});
+  await busy.bot.tick();busy.advance(FIVE_HOURS);
+  assert.equal(await busy.bot.tick(),false);
+  busy.quiet();busy.advance(FIVE_HOURS);
+  assert.equal(await busy.bot.tick(),true);
+  for(const f of [fixture({guild:"999999999999999999"}),fixture({wrongChannel:true}),fixture({enabled:false})]) {
+    await f.bot.tick();f.advance(FIVE_HOURS);
+    assert.equal(await f.bot.tick(),false);
+    assert.equal(f.sent.length,0);
+  }
+});
+
+test("only up to three different human members receive a reply, even concurrently",async()=>{
+  const f=fixture();
+  await f.bot.tick();f.advance(FIVE_HOURS);await f.bot.tick();
+  await Promise.all([
+    f.bot.handleMessage(f.message("a")),
+    f.bot.handleMessage(f.message("a","Second message")),
+    f.bot.handleMessage(f.message("b","Sure",{reference:{messageId:"prompt-1"}})),
+    f.bot.handleMessage(f.message("c")),
+    f.bot.handleMessage(f.message("d")),
+    f.bot.handleMessage(f.message("bot","hi",{author:{id:"bot",bot:true}}))
+  ]);
+  assert.deepEqual(f.replies.map(x=>x.id),["a","b","c"]);
+  assert.equal(f.generated.length,3);
+  assert.ok(f.replies.every(x=>x.allowedMentions.repliedUser===false && x.allowedMentions.parse.length===0));
+});
+
+test("ignores unrelated replies, private channels, bot/webhook messages and expired windows",async()=>{
+  const f=fixture({reply:({text})=>text==="unrelated"?"":"Nice!"});
+  await f.bot.tick();f.advance(FIVE_HOURS);await f.bot.tick();
+  for (const m of [f.message("1","hey",{guildId:null}),f.message("2","hey",{channelId:"other"}),
+    f.message("3","hey",{webhookId:"webhook"}),f.message("4","hey",{reference:{messageId:"other"}})]) {
+    assert.equal(await f.bot.handleMessage(m),false);
+  }
+  await f.bot.handleMessage(f.message("u","unrelated"));
+  await f.bot.handleMessage(f.message("r","I like it"));
+  assert.equal(f.replies.length,1);
+  f.advance(REPLY_WINDOW+1);
+  assert.equal(await f.bot.handleMessage(f.message("late")),false);
+  assert.equal(f.generated.length,2);
+});
+
+test("at most six model attempts per prompt when messages are irrelevant",async()=>{
+  const f=fixture({reply:()=>""});
+  await f.bot.tick();f.advance(FIVE_HOURS);await f.bot.tick();
+  for(let i=0;i<20;i++)await f.bot.handleMessage(f.message(String(i)));
+  assert.equal(f.generated.length,6);assert.equal(f.replies.length,0);
+});
+
+test("Gemini receives only conversation text and returns validated short replies",async()=>{
+  const input={prompt:"Favourite event?",text:"Raids",direct:true};
+  let calls=0;
+  const mock=async(url,options)=>{
+    calls++;
+    assert.match(url,/generativelanguage\.googleapis\.com/);
+    const payload=JSON.parse(options.body);
+    assert.deepEqual(JSON.parse(payload.contents[0].parts[0].text),{conversationStarter:input.prompt,memberMessage:input.text,explicitReply:true});
+    return {ok:true,json:async()=>({candidates:[{content:{parts:[{text:'{"reply":"Raids are a solid choice!"}'}]}}]})};
+  };
+  assert.equal(await generateCommunityReply(input,{apiKey:"test",fetchFn:mock}),"Raids are a solid choice!");
+  assert.equal(await generateCommunityReply(input,{apiKey:"",fetchFn:mock}),"");
+  assert.equal(calls,1);
+  const bad=async()=>({ok:true,json:async()=>({candidates:[{content:{parts:[{text:'{"reply":"@everyone https://example.com"}'}]}}]})});
+  assert.equal(await generateCommunityReply(input,{apiKey:"test",fetchFn:bad}),"");
+});
