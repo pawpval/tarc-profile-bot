@@ -8,6 +8,7 @@ import { getEventCommands, handleEventInteraction } from "./eventDM.js";
 import { getEmbedCommands, handleEmbedInteraction } from "./embedEditor.js";
 import { askTarcAssistant, teachTarcAssistant } from "./tarcAssistant.js";
 import { createCommunityChat } from "./communityChat.js";
+import { createModeration, getModerationCommands, moderationConfig } from "./moderation.js";
 import { handleGameInteraction } from "./game/gameSystem.js";
 import { getGlobalGalacticCommands, getGuildGalacticCommands, handleGalacticInteraction, startGalacticScheduler } from "./game/galacticCommands.js";
 import { handlePrivateServerScanMessage } from "./scan/serverScanCommand.js";
@@ -1420,6 +1421,7 @@ function getGlobalAskCommand() {
         .setRequired(true)
         .setMaxLength(1000)
     )
+    .addBooleanOption(option => option.setName("private").setDescription("Only you see the reply; search channels you can access in the main TARC server"))
     .toJSON();
 
   // /ask is the one command that is deliberately available everywhere.
@@ -1655,11 +1657,14 @@ function getHelpCommandLines() {
 }
 
 const communityChat = createCommunityChat({ client });
+const moderation = createModeration({ client });
+const moderationGuildId = moderationConfig().guildId;
 
 client.once(Events.ClientReady, async () => {
   console.log(`[DISCORD] Logged in as ${client.user.tag}`);
   startGalacticScheduler(client);
   communityChat.start();
+  void moderation.initialize();
 
   setBotStatus();
   setInterval(setBotStatus, 5 * 60 * 1000);
@@ -1683,10 +1688,17 @@ client.once(Events.ClientReady, async () => {
     for (const guildId of GUILD_IDS) {
       // The scanner is a single global Guild Install command, so it works in
       // all guilds containing this bot. Do not register a duplicate locally.
-      await rest.put(Routes.applicationGuildCommands(CLIENT_ID, guildId), { body: commands });
+      const guildCommands = guildId === moderationGuildId ? [...commands, ...getModerationCommands()] : commands;
+      await rest.put(Routes.applicationGuildCommands(CLIENT_ID, guildId), { body: guildCommands });
       console.log(`[DISCORD] Guild slash commands registered for ${guildId}`);
     }
 
+    // If the main server is not in the legacy guild list, upsert only the four
+    // moderation commands, preserving all other server commands.
+    if (/^\d{17,20}$/.test(moderationGuildId) && !GUILD_IDS.includes(moderationGuildId)) {
+      await client.guilds.fetch(moderationGuildId);
+      for(const command of getModerationCommands()) await rest.post(Routes.applicationGuildCommands(CLIENT_ID,moderationGuildId),{body:command});
+    }
     if (!GUILD_IDS.length) {
       console.warn("[DISCORD] No GUILD_ID or GUILD_IDS configured.");
     }
@@ -1830,6 +1842,7 @@ client.on(Events.InteractionCreate, async interaction => {
     await interaction.reply({ content: "This slash command is no longer available.", ephemeral: true }).catch(() => {});
     return;
   }
+  if (await moderation.handle(interaction)) return;
   if (await handleScanRolesInteraction(interaction)) return;
   if (await handleEmbedInteraction(interaction)) return;
   if (await handleBlacklistInteraction(interaction)) return;
@@ -1908,20 +1921,19 @@ client.on(Events.InteractionCreate, async interaction => {
   if (interaction.commandName === "ask") {
     try {
       const question = interaction.options.getString("question", true).trim();
-      await interaction.deferReply();
-
-      const answer = await askTarcAssistant({
-        question,
-        interaction,
-        client
-      });
-
+      const privateMode = interaction.options.getBoolean("private") === true;
+      const mainGuild = String(process.env.TARC_MAIN_GUILD_ID || GUILD_ID || GUILD_IDS[0] || "");
+      if(privateMode && interaction.guildId !== mainGuild) {
+        return interaction.reply({content:"Private channel-aware questions must be asked in the main TARC server. Regular /ask remains available here.",ephemeral:interaction.inGuild(),allowedMentions:{parse:[]}});
+      }
+      await interaction.deferReply(privateMode ? {ephemeral:true} : {});
+      const answer = await askTarcAssistant({question,interaction,client,privateMode});
       const sent = await interaction.editReply({
         content: answer,
-        components: [askContinueRow()],
+        components: privateMode ? [] : [askContinueRow()],
         allowedMentions: { parse: [] }
       });
-      rememberAssistantMessage(sent, question, answer);
+      if(!privateMode) rememberAssistantMessage(sent, question, answer);
       return;
     } catch (err) {
       console.error("[DISCORD] /ask failed:", err);
