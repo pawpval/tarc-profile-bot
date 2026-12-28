@@ -112,6 +112,8 @@ export function createStarCodeRegistry({config, store = createStarCodeStore(conf
     create(input, actor) { return serial(async () => {
       if (!config.enabled) fail("Creator codes are not enabled yet.");
       if (actor.guildId !== config.guildId || actor.hasManagerRole !== true || !SNOWFLAKE.test(actor.id)) fail("You need the Content Creator Manager role in the main TARC server.");
+      if (!Number.isSafeInteger(actor.robloxId) || actor.robloxId <= 0) fail("Verify your Roblox account with RoWifi before creating a code.");
+      if (!Number.isSafeInteger(input.creatorRobloxId) || input.creatorRobloxId <= 0) fail("The creator Roblox account could not be resolved.");
       const definition = validateStarCode(input,config.catalog);
       const records = await store.load();
       if (records.some(r => r.code === definition.code)) fail("This code name has already been used. Choose a new one.");
@@ -121,14 +123,14 @@ export function createStarCodeRegistry({config, store = createStarCodeStore(conf
       if (recent.some(r => at - r.createdAt < STAR_CODE_LIMITS.minIntervalMs)) fail("Wait at least one hour between creator code requests.");
       if (recent.reduce((sum,r)=>sum+r.permanentGrants,0) + definition.permanentGrants > STAR_CODE_LIMITS.weeklyPermanentGrants) fail("The weekly permanent reward allowance has been reached.");
       const record = { ...definition,id:uuid(),createdAt:at,redeemUntil:at+definition.claimDays*86400000,
-        requestedBy:actor.id,guildId:actor.guildId,status:"pending" };
+        requestedBy:actor.id,issuerRobloxId:actor.robloxId,creatorRobloxId:input.creatorRobloxId,guildId:actor.guildId,status:"pending" };
       records.push(record);
       await store.save(records);
       return record;
     }); },
     status(code) { return serial(async () => (await store.load()).find(r=>r.code===String(code).trim().toUpperCase()) || null); },
     poll() { return serial(async () => (await store.load()).filter(r=>r.status==="pending"&&r.redeemUntil>now()).slice(0,20).map(
-      ({id,code,creator,uses,rewards,createdAt,redeemUntil})=>({id,code,creator,uses,rewards,createdAt,redeemUntil})
+      ({id,code,creator,creatorRobloxId,issuerRobloxId,uses,rewards,createdAt,redeemUntil})=>({id,code,creator,creatorRobloxId,issuerRobloxId,uses,rewards,createdAt,redeemUntil})
     )); },
     complete(id, outcome) { return serial(async () => {
       if (!["registered","duplicate_code","unsupported_reward","invalid_definition"].includes(outcome)) fail("Invalid registration outcome.");
@@ -176,7 +178,7 @@ function describeReward(r) {
   return r.kind+" "+r.alias+" ("+(r.durationSeconds===null?"permanent":r.durationSeconds/3600+" hours")+")";
 }
 
-export async function handleStarCodeInteraction(interaction,{config,registry,audit=async()=>{}}) {
+export async function handleStarCodeInteraction(interaction,{config,registry,resolveIssuer,resolveCreator,audit=async()=>{}}) {
   if (!interaction.isChatInputCommand?.() || interaction.commandName!=="starcode") return false;
   if (!starCodeAuthorized(interaction,config)) {
     await interaction.reply({content:"You need the Content Creator Manager role in the main TARC server.",ephemeral:true,allowedMentions:NO_MENTIONS}); return true;
@@ -193,11 +195,17 @@ export async function handleStarCodeInteraction(interaction,{config,registry,aud
       await interaction.editReply({content:r ? "Code: `"+r.code+"`\nStatus: "+status+(r.outcome&&r.status==="rejected"?" ("+r.outcome+")":"") : "Code not found.",allowedMentions:NO_MENTIONS});
       return true;
     }
+    const username=o.getString("creator",true).trim();
+    if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) fail("Enter the Star Creator\'s Roblox username.");
+    const issuer=await resolveIssuer(interaction.user.id,interaction.guildId);
+    if (!Number.isSafeInteger(issuer)||issuer<=0) fail("Verify your Roblox account with RoWifi before creating a code.");
+    const creator=await resolveCreator(username);
+    if (!creator?.userId) fail("The creator Roblox account could not be resolved.");
     const r=await registry.create({
-      code:o.getString("code",true),creator:o.getString("creator",true),uses:o.getInteger("uses",true),
+      code:o.getString("code",true),creator:creator.username,creatorRobloxId:creator.userId,uses:o.getInteger("uses",true),
       cash:o.getInteger("cash"),xp:o.getInteger("xp"),gamepass:o.getString("gamepass"),gamepassDuration:o.getString("gamepass_duration"),
       item:o.getString("item"),itemDuration:o.getString("item_duration"),claimDays:o.getInteger("claim_days")
-    },{id:interaction.user.id,guildId:interaction.guildId,hasManagerRole:true});
+    },{id:interaction.user.id,guildId:interaction.guildId,hasManagerRole:true,robloxId:issuer});
     // Do not put the redeemable code itself in the shared audit channel.
     try { await audit(interaction,"Star Creator giveaway requested",["Request: "+r.id,"Creator: "+r.creator,"Recipients: "+r.uses,
       "Rewards: "+r.rewards.map(describeReward).join(", "),"Requested by: "+r.requestedBy].join("\n"),0xffcc00); } catch {}
@@ -205,7 +213,7 @@ export async function handleStarCodeInteraction(interaction,{config,registry,aud
   } catch (err) {
     // Known validation errors are safe; don't expose storage paths/credentials.
     const message=err?.code || !(err instanceof Error) ? "Creator code storage is unavailable." : String(err.message);
-    const safe=/^(Code must|Enter the Star|Choose 1|Claim period|CASH must|XP must|Enter both|That |Use a duration|Reward duration|Choose at least|A maximum|This code|The server|Wait at least|The weekly|Creator codes are|You need)/.test(message);
+    const safe=/^(Code must|Enter the Star|Choose 1|Claim period|CASH must|XP must|Enter both|That |Use a duration|Reward duration|Choose at least|A maximum|This code|The server|Wait at least|The weekly|Creator codes are|You need|Verify your Roblox|The creator Roblox)/.test(message);
     await interaction.editReply({content:safe?message:"Could not process the creator code request.",allowedMentions:NO_MENTIONS});
   }
   return true;
