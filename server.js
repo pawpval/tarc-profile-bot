@@ -1,3 +1,4 @@
+import { starCodeConfig, createStarCodeRegistry, getStarCodeCommand, handleStarCodeInteraction, registerStarCodeRoutes } from "./starCodes.js";
 import { tarcGroupId as ROBLOX_GROUP_ID } from "./tarcGroupId.js";
 import { TARC_GROUPS, fetchPublicGroupRoles, currentTarcMemberships, republicMainDivisions, republicSubDivisions, membershipRankLabel } from "./tarcGroups.js";
 import { startBsaAutoRank } from "./bsa/bsaAutoRank.mjs";
@@ -1209,6 +1210,9 @@ async function buildChainOfCommandEmbed() {
 }
 
 // ==================== ROUTES ====================
+const starCodesConfig = starCodeConfig();
+const starCodesRegistry = createStarCodeRegistry({config:starCodesConfig});
+registerStarCodeRoutes(app,{config:starCodesConfig,registry:starCodesRegistry});
 app.get("/", (req, res) => res.status(200).send("TARC profile bot running"));
 
 app.post("/roblox-blacklist/snapshot", async (req,res)=>{
@@ -1698,7 +1702,7 @@ client.once(Events.ClientReady, async () => {
     for (const guildId of GUILD_IDS) {
       // The scanner is a single global Guild Install command, so it works in
       // all guilds containing this bot. Do not register a duplicate locally.
-      const guildCommands = guildId === moderationGuildId ? [...commands, ...getModerationCommands()] : commands;
+      const guildCommands = [...commands, ...(guildId === moderationGuildId ? getModerationCommands() : []), ...(guildId === starCodesConfig.guildId ? [getStarCodeCommand()] : [])];
       await rest.put(Routes.applicationGuildCommands(CLIENT_ID, guildId), { body: guildCommands });
       console.log(`[DISCORD] Guild slash commands registered for ${guildId}`);
     }
@@ -1708,6 +1712,9 @@ client.once(Events.ClientReady, async () => {
     if (/^\d{17,20}$/.test(moderationGuildId) && !GUILD_IDS.includes(moderationGuildId)) {
       await client.guilds.fetch(moderationGuildId);
       for(const command of getModerationCommands()) await rest.post(Routes.applicationGuildCommands(CLIENT_ID,moderationGuildId),{body:command});
+    }
+    if (/^\d{17,20}$/.test(starCodesConfig.guildId) && !GUILD_IDS.includes(starCodesConfig.guildId)) {
+      await rest.post(Routes.applicationGuildCommands(CLIENT_ID,starCodesConfig.guildId),{body:getStarCodeCommand()});
     }
     if (!GUILD_IDS.length) {
       console.warn("[DISCORD] No GUILD_ID or GUILD_IDS configured.");
@@ -1848,6 +1855,20 @@ client.on(Events.GuildMemberUpdate, async (before,after) => {
 });
 
 client.on(Events.InteractionCreate, async interaction => {
+  if (interaction.isChatInputCommand?.() && interaction.commandName === "starcode") {
+    try {
+      await handleStarCodeInteraction(interaction,{
+        config:starCodesConfig,registry:starCodesRegistry,audit:sendActionAudit,
+        resolveIssuer:async(id,guildId)=>(await getRoWifiByDiscordId(id,guildId))?.robloxId,
+        resolveCreator:async(username)=>(await resolveRobloxUsers([username]))[0]?.resolved
+      });
+    } catch (err) {
+      const payload={content:"Creator code request unavailable. Try again or check /starcode status.",allowedMentions:{parse:[]}};
+      if(interaction.deferred || interaction.replied) await interaction.editReply(payload).catch(()=>{});
+      else await interaction.reply({...payload,ephemeral:true}).catch(()=>{});
+    }
+    return;
+  }
   if (interaction.isChatInputCommand?.() && /^(?:bsa|psa|server-scan$|server-audit$)/i.test(interaction.commandName)) {
     await interaction.reply({ content: "This slash command is no longer available.", ephemeral: true }).catch(() => {});
     return;
