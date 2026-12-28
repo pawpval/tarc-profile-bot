@@ -1855,14 +1855,14 @@ client.on(Events.GuildMemberUpdate, async (before,after) => {
 });
 
 client.on(Events.InteractionCreate, async interaction => {
-  if (interaction.isChatInputCommand?.() && interaction.commandName === "starcode") {
+  if ((interaction.isChatInputCommand?.() || interaction.isAutocomplete?.()) && interaction.commandName === "starcode") {
     try {
       await handleStarCodeInteraction(interaction,{
         config:starCodesConfig,registry:starCodesRegistry,audit:sendActionAudit,
-        resolveIssuer:async(id,guildId)=>(await getRoWifiByDiscordId(id,guildId))?.robloxId,
-        resolveCreator:async(username)=>(await resolveRobloxUsers([username]))[0]?.resolved
+        resolveIssuer:async(id,guildId)=>(await getRoWifiByDiscordId(id,guildId))?.robloxId
       });
     } catch (err) {
+      if (interaction.isAutocomplete?.()) { if (!interaction.responded) await interaction.respond([]).catch(()=>{}); return; }
       const payload={content:"Creator code request unavailable. Try again or check /starcode status.",allowedMentions:{parse:[]}};
       if(interaction.deferred || interaction.replied) await interaction.editReply(payload).catch(()=>{});
       else await interaction.reply({...payload,ephemeral:true}).catch(()=>{});

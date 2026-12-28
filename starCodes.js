@@ -6,7 +6,7 @@ import { SlashCommandBuilder } from "discord.js";
 export const STAR_CODE_MANAGER_ROLE_ID = "1485725468799008969";
 export const STAR_CODE_LIMITS = Object.freeze({
   weeklyCodes: 3, weeklyPermanentGrants: 3, maxUses: 10,
-  maxCash: 2500, maxXp: 2, maxClaimDays: 30, defaultClaimDays: 7,
+  maxCash: 2500, maxXp: 2, maxClaimDays: 30,
   minIntervalMs: 60 * 60 * 1000, weekMs: 7 * 86400000
 });
 const SNOWFLAKE = /^\d{17,20}$/;
@@ -29,7 +29,8 @@ export function starCodeConfig(env = process.env) {
       for (const [alias, settings] of Object.entries(entries)) {
         if (!ALIAS.test(alias) || !settings || !Number.isSafeInteger(settings.maxHours) ||
           settings.maxHours < 1 || settings.maxHours > 8760 || typeof settings.permanent !== "boolean") throw Error();
-        catalog[kind][alias] = { maxHours: settings.maxHours, permanent: settings.permanent };
+        const label = typeof settings.label === "string" && settings.label.trim() ? settings.label.trim().slice(0, 80) : alias;
+        catalog[kind][alias] = { maxHours: settings.maxHours, permanent: settings.permanent, label };
       }
     }
   } catch { validCatalog = false; catalog = {}; }
@@ -51,34 +52,50 @@ export function parseStarCodeDuration(raw) {
 
 export function validateStarCode(input, catalog = {}) {
   const code = String(input.code || "").trim().toUpperCase();
-  const creator = String(input.creator || "").trim();
   const uses = input.uses;
-  const claimDays = input.claimDays ?? STAR_CODE_LIMITS.defaultClaimDays;
+  const type = String(input.type || "").toLowerCase();
   if (!CODE.test(code)) fail("Code must be 4–32 letters, numbers, hyphens or underscores.");
-  if (!/^[A-Za-z0-9_]{3,20}$/.test(creator)) fail("Enter the Star Creator's Roblox username.");
-  if (!Number.isInteger(uses) || uses < 1 || uses > STAR_CODE_LIMITS.maxUses) fail("Choose 1–10 unique recipients. Unlimited codes are not allowed.");
-  if (!Number.isInteger(claimDays) || claimDays < 1 || claimDays > STAR_CODE_LIMITS.maxClaimDays) fail("Claim period must be 1–30 days.");
-  const rewards = [];
-  for (const [kind, amount, cap] of [["cash",input.cash,STAR_CODE_LIMITS.maxCash],["xp",input.xp,STAR_CODE_LIMITS.maxXp]]) {
-    if (amount == null) continue;
-    if (!Number.isInteger(amount) || amount < 1 || amount > cap) fail(kind.toUpperCase() + " must be between 1 and " + cap + ".");
-    rewards.push({ kind, amount });
+  if (!Number.isInteger(uses) || uses < 1 || uses > STAR_CODE_LIMITS.maxUses) fail("Choose 1–10 unique recipients. Unlimited uses are not allowed.");
+  if (!["gamepass","item","xp","cash"].includes(type)) fail("Choose Gamepass, Item, XP or Cash.");
+  let expirySeconds = null;
+  if (input.codeDuration != null) {
+    expirySeconds = parseStarCodeDuration(input.codeDuration);
+    if (expirySeconds === null || expirySeconds > STAR_CODE_LIMITS.maxClaimDays * 86400) fail("Code expiry must be between 1 hour and 30 days. Leave it blank for no expiry.");
   }
-  for (const kind of ["gamepass","item"]) {
-    const alias = String(input[kind] || "").trim().toLowerCase();
-    const rawDuration = input[kind + "Duration"];
-    if (!alias && rawDuration == null) continue;
-    if (!alias || rawDuration == null) fail("Enter both the " + kind + " alias and its reward duration.");
-    const spec = ALIAS.test(alias) && Object.hasOwn(catalog[kind] || {}, alias) ? catalog[kind][alias] : null;
-    if (!spec) fail("That " + kind + " is not approved for creator giveaways.");
-    const durationSeconds = parseStarCodeDuration(rawDuration);
-    if (durationSeconds === null ? !spec.permanent : durationSeconds > spec.maxHours * 3600) fail("That reward duration is not approved.");
-    rewards.push({ kind, alias, durationSeconds });
+  let reward;
+  if (type === "cash" || type === "xp") {
+    const cap = type === "cash" ? STAR_CODE_LIMITS.maxCash : STAR_CODE_LIMITS.maxXp;
+    if (!Number.isInteger(input.amount) || input.amount < 1 || input.amount > cap) fail(type.toUpperCase() + " must be between 1 and " + cap + ".");
+    if (input.reward != null || input.duration != null || input.length != null) fail("Cash and XP only need an amount; they do not expire.");
+    reward = {kind:type,amount:input.amount};
+  } else {
+    if (input.amount != null) fail("For an item or gamepass, choose a reward instead of an amount.");
+    const alias = String(input.reward || "").trim().toLowerCase();
+    const spec = ALIAS.test(alias) && Object.hasOwn(catalog[type] || {}, alias) ? catalog[type][alias] : null;
+    if (!spec) fail("Choose an available " + type + " from the reward list.");
+    let durationSeconds;
+    if (input.duration === "unlimited") {
+      if (input.length != null) fail("Leave reward length blank when duration is Unlimited.");
+      if (!spec.permanent) fail("That reward is only available for a limited duration.");
+      durationSeconds = null;
+    } else if (input.duration === "limited") {
+      durationSeconds = parseStarCodeDuration(input.length);
+      if (durationSeconds === null || durationSeconds > spec.maxHours * 3600) fail("That reward duration exceeds the available limit.");
+    } else fail("Choose Unlimited or Limited for the reward duration.");
+    reward = {kind:type,alias,durationSeconds};
   }
-  if (!rewards.length) fail("Choose at least one reward.");
-  const permanentGrants = uses * rewards.filter(r => r.durationSeconds === null).length;
+  const permanentGrants = reward.durationSeconds === null ? uses : 0;
   if (permanentGrants > STAR_CODE_LIMITS.weeklyPermanentGrants) fail("A maximum of three permanent entitlements can be issued per week.");
-  return { code, creator, uses, claimDays, rewards, permanentGrants };
+  return {code,uses,expirySeconds,rewards:[reward],permanentGrants};
+}
+
+export function starCodeRewardChoices(catalog,type,query="") {
+  if (!["gamepass","item"].includes(type)) return [];
+  const q=String(query).trim().toLowerCase();
+  return Object.entries(catalog[type] || {})
+    .map(([alias,spec])=>({name:spec.label || alias,value:alias}))
+    .filter(x=>x.name.toLowerCase().includes(q)||x.value.includes(q))
+    .sort((a,b)=>a.name.localeCompare(b.name)).slice(0,25);
 }
 
 export function createStarCodeStore(dir) {
@@ -113,7 +130,6 @@ export function createStarCodeRegistry({config, store = createStarCodeStore(conf
       if (!config.enabled) fail("Creator codes are not enabled yet.");
       if (actor.guildId !== config.guildId || actor.hasManagerRole !== true || !SNOWFLAKE.test(actor.id)) fail("You need the Content Creator Manager role in the main TARC server.");
       if (!Number.isSafeInteger(actor.robloxId) || actor.robloxId <= 0) fail("Verify your Roblox account with RoWifi before creating a code.");
-      if (!Number.isSafeInteger(input.creatorRobloxId) || input.creatorRobloxId <= 0) fail("The creator Roblox account could not be resolved.");
       const definition = validateStarCode(input,config.catalog);
       const records = await store.load();
       if (records.some(r => r.code === definition.code)) fail("This code name has already been used. Choose a new one.");
@@ -122,14 +138,14 @@ export function createStarCodeRegistry({config, store = createStarCodeStore(conf
       if (recent.length >= STAR_CODE_LIMITS.weeklyCodes) fail("The server has reached its three-code limit for the rolling week.");
       if (recent.some(r => at - r.createdAt < STAR_CODE_LIMITS.minIntervalMs)) fail("Wait at least one hour between creator code requests.");
       if (recent.reduce((sum,r)=>sum+r.permanentGrants,0) + definition.permanentGrants > STAR_CODE_LIMITS.weeklyPermanentGrants) fail("The weekly permanent reward allowance has been reached.");
-      const record = { ...definition,id:uuid(),createdAt:at,redeemUntil:at+definition.claimDays*86400000,
-        requestedBy:actor.id,issuerRobloxId:actor.robloxId,creatorRobloxId:input.creatorRobloxId,guildId:actor.guildId,status:"pending" };
+      const record = { ...definition,id:uuid(),createdAt:at,redeemUntil:definition.expirySeconds===null?null:at+definition.expirySeconds*1000,
+        requestedBy:actor.id,issuerRobloxId:actor.robloxId,guildId:actor.guildId,status:"pending" };
       records.push(record);
       await store.save(records);
       return record;
     }); },
     status(code) { return serial(async () => (await store.load()).find(r=>r.code===String(code).trim().toUpperCase()) || null); },
-    poll() { return serial(async () => (await store.load()).filter(r=>r.status==="pending"&&r.redeemUntil>now()).slice(0,20).map(
+    poll() { return serial(async () => (await store.load()).filter(r=>r.status==="pending"&&(r.redeemUntil===null||r.redeemUntil>now())).slice(0,20).map(
       ({id,code,creator,creatorRobloxId,issuerRobloxId,uses,rewards,createdAt,redeemUntil})=>({id,code,creator,creatorRobloxId,issuerRobloxId,uses,rewards,createdAt,redeemUntil})
     )); },
     complete(id, outcome) { return serial(async () => {
@@ -152,19 +168,19 @@ export function createStarCodeRegistry({config, store = createStarCodeStore(conf
 
 export function getStarCodeCommand() {
   return new SlashCommandBuilder().setName("starcode").setDescription("Manage limited TARC Star Creator giveaways")
-    .addSubcommand(cmd=>cmd.setName("create").setDescription("Request a limited giveaway code")
-      .addStringOption(o=>o.setName("code").setDescription("Unique giveaway code").setRequired(true).setMinLength(4).setMaxLength(32))
-      .addStringOption(o=>o.setName("creator").setDescription("Star Creator's Roblox username").setRequired(true).setMinLength(3).setMaxLength(20))
-      .addIntegerOption(o=>o.setName("uses").setDescription("Maximum unique recipients").setRequired(true).setMinValue(1).setMaxValue(STAR_CODE_LIMITS.maxUses))
-      .addIntegerOption(o=>o.setName("cash").setDescription("Cash per recipient").setMinValue(1).setMaxValue(STAR_CODE_LIMITS.maxCash))
-      .addIntegerOption(o=>o.setName("xp").setDescription("XP per recipient").setMinValue(1).setMaxValue(STAR_CODE_LIMITS.maxXp))
-      .addStringOption(o=>o.setName("gamepass").setDescription("Approved gamepass reward alias").setMaxLength(40))
-      .addStringOption(o=>o.setName("gamepass_duration").setDescription("e.g. 24 hours, 1 week, permanent (if approved)").setMaxLength(30))
-      .addStringOption(o=>o.setName("item").setDescription("Approved item reward alias").setMaxLength(40))
-      .addStringOption(o=>o.setName("item_duration").setDescription("e.g. 24 hours, 1 week, permanent (if approved)").setMaxLength(30))
-      .addIntegerOption(o=>o.setName("claim_days").setDescription("Days recipients have to redeem (default 7)").setMinValue(1).setMaxValue(STAR_CODE_LIMITS.maxClaimDays)))
-    .addSubcommand(cmd=>cmd.setName("status").setDescription("Check whether a requested code is registered")
-      .addStringOption(o=>o.setName("code").setDescription("Giveaway code").setRequired(true).setMaxLength(32))).toJSON();
+    .addSubcommand(cmd=>cmd.setName("create").setDescription("Create a limited giveaway code")
+      .addStringOption(o=>o.setName("codename").setDescription("Unique giveaway code").setRequired(true).setMinLength(4).setMaxLength(32))
+      .addIntegerOption(o=>o.setName("uses").setDescription("Number of people who can claim it").setRequired(true).setMinValue(1).setMaxValue(STAR_CODE_LIMITS.maxUses))
+      .addStringOption(o=>o.setName("type").setDescription("Reward type").setRequired(true).addChoices(
+        {name:"Gamepass",value:"gamepass"},{name:"Item",value:"item"},{name:"XP",value:"xp"},{name:"Cash",value:"cash"}))
+      .addStringOption(o=>o.setName("reward").setDescription("Choose a gamepass or item from the list").setAutocomplete(true).setMaxLength(40))
+      .addIntegerOption(o=>o.setName("amount").setDescription("Amount of XP or Cash per person").setMinValue(1).setMaxValue(STAR_CODE_LIMITS.maxCash))
+      .addStringOption(o=>o.setName("duration").setDescription("How long the gamepass or item lasts").addChoices(
+        {name:"Unlimited (permanent)",value:"unlimited"},{name:"Limited (temporary)",value:"limited"}))
+      .addStringOption(o=>o.setName("length").setDescription("If Limited, e.g. 24 hours, 3 days, 1 week").setMaxLength(30))
+      .addStringOption(o=>o.setName("code_duration").setDescription("Optional code expiry, e.g. 1 week; leave blank for no expiry").setMaxLength(30)))
+    .addSubcommand(cmd=>cmd.setName("status").setDescription("Check whether a code is registered")
+      .addStringOption(o=>o.setName("codename").setDescription("Giveaway code").setRequired(true).setMaxLength(32))).toJSON();
 }
 
 export function starCodeAuthorized(interaction,config) {
@@ -178,8 +194,15 @@ function describeReward(r) {
   return r.kind+" "+r.alias+" ("+(r.durationSeconds===null?"permanent":r.durationSeconds/3600+" hours")+")";
 }
 
-export async function handleStarCodeInteraction(interaction,{config,registry,resolveIssuer,resolveCreator,audit=async()=>{}}) {
-  if (!interaction.isChatInputCommand?.() || interaction.commandName!=="starcode") return false;
+export async function handleStarCodeInteraction(interaction,{config,registry,resolveIssuer,audit=async()=>{}}) {
+  if (interaction.commandName!=="starcode") return false;
+  if (interaction.isAutocomplete?.()) {
+    const choices = config.enabled && starCodeAuthorized(interaction,config) && interaction.options.getFocused(true).name === "reward"
+      ? starCodeRewardChoices(config.catalog,interaction.options.getString("type"),interaction.options.getFocused()) : [];
+    await interaction.respond(choices);
+    return true;
+  }
+  if (!interaction.isChatInputCommand?.()) return false;
   if (!starCodeAuthorized(interaction,config)) {
     await interaction.reply({content:"You need the Content Creator Manager role in the main TARC server.",ephemeral:true,allowedMentions:NO_MENTIONS}); return true;
   }
@@ -190,30 +213,28 @@ export async function handleStarCodeInteraction(interaction,{config,registry,res
   try {
     const o=interaction.options;
     if (o.getSubcommand()==="status") {
-      const r=await registry.status(o.getString("code",true));
-      const status=r?.redeemUntil<=Date.now() ? "expired" : r?.status;
+      const r=await registry.status(o.getString("codename",true));
+      const status=r?.redeemUntil!=null && r.redeemUntil<=Date.now() ? "expired" : r?.status;
       await interaction.editReply({content:r ? "Code: `"+r.code+"`\nStatus: "+status+(r.outcome&&r.status==="rejected"?" ("+r.outcome+")":"") : "Code not found.",allowedMentions:NO_MENTIONS});
       return true;
     }
-    const username=o.getString("creator",true).trim();
-    if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) fail("Enter the Star Creator\'s Roblox username.");
+    const input={
+      code:o.getString("codename",true),uses:o.getInteger("uses",true),type:o.getString("type",true),
+      reward:o.getString("reward"),amount:o.getInteger("amount"),duration:o.getString("duration"),
+      length:o.getString("length"),codeDuration:o.getString("code_duration")
+    };
+    validateStarCode(input,config.catalog);
     const issuer=await resolveIssuer(interaction.user.id,interaction.guildId);
     if (!Number.isSafeInteger(issuer)||issuer<=0) fail("Verify your Roblox account with RoWifi before creating a code.");
-    const creator=await resolveCreator(username);
-    if (!creator?.userId) fail("The creator Roblox account could not be resolved.");
-    const r=await registry.create({
-      code:o.getString("code",true),creator:creator.username,creatorRobloxId:creator.userId,uses:o.getInteger("uses",true),
-      cash:o.getInteger("cash"),xp:o.getInteger("xp"),gamepass:o.getString("gamepass"),gamepassDuration:o.getString("gamepass_duration"),
-      item:o.getString("item"),itemDuration:o.getString("item_duration"),claimDays:o.getInteger("claim_days")
-    },{id:interaction.user.id,guildId:interaction.guildId,hasManagerRole:true,robloxId:issuer});
+    const r=await registry.create(input,{id:interaction.user.id,guildId:interaction.guildId,hasManagerRole:true,robloxId:issuer});
     // Do not put the redeemable code itself in the shared audit channel.
-    try { await audit(interaction,"Star Creator giveaway requested",["Request: "+r.id,"Creator: "+r.creator,"Recipients: "+r.uses,
+    try { await audit(interaction,"Star Creator giveaway requested",["Request: "+r.id,"Recipients: "+r.uses,
       "Rewards: "+r.rewards.map(describeReward).join(", "),"Requested by: "+r.requestedBy].join("\n"),0xffcc00); } catch {}
-    await interaction.editReply({content:"Requested `"+r.code+"` for "+r.creator+".\nRewards: "+r.rewards.map(describeReward).join(", ")+"\nRecipients: "+r.uses+"\nClaim deadline: <t:"+Math.floor(r.redeemUntil/1000)+":F>\nPending Roblox registration. Check /starcode status before distributing.",allowedMentions:NO_MENTIONS});
+    await interaction.editReply({content:"Requested `"+r.code+"`.\nReward: "+r.rewards.map(describeReward).join(", ")+"\nRecipients: "+r.uses+"\nCode expiry: "+(r.redeemUntil===null?"None (until all uses are claimed)":"<t:"+Math.floor(r.redeemUntil/1000)+":F>")+"\nPending Roblox registration. Check /starcode status before distributing.",allowedMentions:NO_MENTIONS});
   } catch (err) {
     // Known validation errors are safe; don't expose storage paths/credentials.
     const message=err?.code || !(err instanceof Error) ? "Creator code storage is unavailable." : String(err.message);
-    const safe=/^(Code must|Enter the Star|Choose 1|Claim period|CASH must|XP must|Enter both|That |Use a duration|Reward duration|Choose at least|A maximum|This code|The server|Wait at least|The weekly|Creator codes are|You need|Verify your Roblox|The creator Roblox)/.test(message);
+    const safe=/^(Code must|Choose |Code expiry|Cash and XP|CASH must|XP must|For an item|Leave reward|That |Use a duration|Reward duration|A maximum|This code|The server|Wait at least|The weekly|Creator codes are|You need|Verify your Roblox)/.test(message);
     await interaction.editReply({content:safe?message:"Could not process the creator code request.",allowedMentions:NO_MENTIONS});
   }
   return true;
