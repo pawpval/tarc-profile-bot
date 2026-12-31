@@ -1,3 +1,4 @@
+import { TARC_GAME_URL as TARC_GAME_LINK } from "./tarcExperience.js";
 import { starCodeConfig, createStarCodeRegistry, getStarCodeCommand, handleStarCodeInteraction, registerStarCodeRoutes } from "./starCodes.js";
 import { tarcGroupId as ROBLOX_GROUP_ID } from "./tarcGroupId.js";
 import { TARC_GROUPS, fetchPublicGroupRoles, currentTarcMemberships, republicMainDivisions, republicSubDivisions, membershipRankLabel } from "./tarcGroups.js";
@@ -100,7 +101,7 @@ const BOT_STATUS_TEXT = "discord.gg/tarcs 🔥";
 const BOT_STATUS_TYPE = 3; // 3 = Watching
 
 const TARC_GROUP_LINK = `https://www.roblox.com/groups/${ROBLOX_GROUP_ID}/TARC`;
-const TARC_GAME_LINK = "https://www.roblox.com/games/79834733161236";
+
 const REPORTS_APPEALS_LINK = "https://discord.gg/TsvyxSav43";
 const LAWBOOK_LINK = "https://trello.com/b/25mjJPCy/tarc-regulations-punishments";
 const BOT_CMDS_CHANNEL_ID = "1318201600908460089";
