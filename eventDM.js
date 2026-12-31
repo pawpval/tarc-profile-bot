@@ -1,10 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
+import { TARC_GAME_URL as GAME_URL, TARC_PLACE_ID, isTarcGameUrl } from "./tarcExperience.js";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, SlashCommandBuilder } from "discord.js";
 
 const DATA_DIR = process.env.TARC_DATA_DIR || "./data";
 const FILE = path.join(DATA_DIR, "event-dm.json");
-const GAME_URL = "https://www.roblox.com/games/79834733161236/Coruscant-City-RP#!/game-instances";
+
 const drafts = new Map();
 const load = () => { try { return JSON.parse(fs.readFileSync(FILE,"utf8")); } catch { return { subscribers:[], optedOut:[], deliveries:[] }; } };
 let state = load();
@@ -111,7 +112,7 @@ export async function handleEventInteraction(i){
       if(colour&&!/^#?[0-9a-fA-F]{6}$/.test(colour))throw Error("Colour must be a six-digit hex code.");
       if(banner&&!validUrl(banner))throw Error("Banner must be an HTTPS image URL.");
       if(link&&!validUrl(link))throw Error("Game link must be an HTTPS URL.");
-      if(link && !/^https:\/\/(www\.)?roblox\.com\/games\/79834733161236(?:\/|#|\?|$)/i.test(link)) throw Error("Event links must point to the correct TARC experience (79834733161236).");
+      if(link && !isTarcGameUrl(link)) throw Error(`Event links must point to the correct TARC experience (${TARC_PLACE_ID}).`);
       Object.assign(d,{title:get("title"),description:get("description"),time,inputTime:get("time"),reward:get("reward"),color:colour?parseInt(colour.replace("#",""),16):0x2864b4,banner:banner||"",link:link||GAME_URL,extras:get("extras")});
       await i.update(builder(i,d));return true;
     }
